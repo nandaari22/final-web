@@ -1802,7 +1802,7 @@ $dashProfileById = cbt2IndexBy($cbt2Db['users_profile'] ?? [], 'id_user');
         if (dateEl) {
           var dd = String(now.getDate()).padStart(2, '0');
           var mm = String(now.getMonth() + 1).padStart(2, '0');
-          dateEl.textContent = mm + '-' + dd + '-' + now.getFullYear();
+          dateEl.textContent = dd + '-' + mm + '-' + now.getFullYear();
         }
       } catch (e) {}
     }

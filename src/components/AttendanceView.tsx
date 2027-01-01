@@ -1,5 +1,5 @@
 import { DateInput } from './DateInput.tsx';
-import { formatDateMMDDYYYY } from '../utils/dateFormat.ts';
+import { formatDateDDMMYYYY } from '../utils/dateFormat.ts';
 import {
   AlertCircle,
   AlertTriangle,
@@ -170,7 +170,7 @@ function shiftMonth(ym: string, delta: number): string {
 }
 
 function formatFullIndoDate(isoDate: string): string {
-  return formatDateMMDDYYYY(isoDate, isoDate);
+  return formatDateDDMMYYYY(isoDate, isoDate);
 }
 
 function getAcademicYearFromDate(dateStr: string): string {
@@ -1684,7 +1684,7 @@ export function AttendanceView({
       setTodayAbsSuccess(
         isOverwriting
           ? `Data hari ini berhasil ditimpa dengan catatan ${todayAbsStatus} terbaru.`
-          : `Catatan ${todayAbsStatus} hari ini (${formatDateMMDDYYYY(today)}) berhasil disimpan.`
+          : `Catatan ${todayAbsStatus} hari ini (${formatDateDDMMYYYY(today)}) berhasil disimpan.`
       );
       await onRefresh();
     } catch (err) {
@@ -2338,7 +2338,7 @@ export function AttendanceView({
         const cls = classes.find((c) => c.id === item.classId);
         return [
           idx + 1,
-          formatDateMMDDYYYY(item.date),
+          formatDateDDMMYYYY(item.date),
           stu?.nis || '-',
           stu?.name || 'Siswa Dihapus',
           cls?.name || '-',
@@ -2358,7 +2358,7 @@ export function AttendanceView({
       const cls = classes.find((c) => c.id === item.classId);
       return {
         No: idx + 1,
-        Tanggal: formatDateMMDDYYYY(item.date),
+        Tanggal: formatDateDDMMYYYY(item.date),
         NIS: stu?.nis || '-',
         'Nama Siswa': stu?.name || 'Siswa Dihapus',
         Kelas: cls?.name || '-',
@@ -2397,7 +2397,7 @@ export function AttendanceView({
         r.className,
         r.count,
         r.uniqueDates,
-        r.items.map((it) => `${formatDateMMDDYYYY(it.date)} (${it.hourSlot}${it.subject ? ' · ' + it.subject : ''})`).join('; ') || '-',
+        r.items.map((it) => `${formatDateDDMMYYYY(it.date)} (${it.hourSlot}${it.subject ? ' · ' + it.subject : ''})`).join('; ') || '-',
       ])
     );
   }
@@ -2412,7 +2412,7 @@ export function AttendanceView({
       'Jumlah Kejadian': r.count,
       'Jumlah Hari': r.uniqueDates,
       'Rincian Tanggal & Jam':
-        r.items.map((it) => `${formatDateMMDDYYYY(it.date)} (${it.hourSlot}${it.subject ? ' · ' + it.subject : ''})`).join('; ') || '-',
+        r.items.map((it) => `${formatDateDDMMYYYY(it.date)} (${it.hourSlot}${it.subject ? ' · ' + it.subject : ''})`).join('; ') || '-',
     }));
     const ws = XLSX.utils.json_to_sheet(
       rows.length > 0 ? rows : [{ Info: 'Tidak ada data siswa mbolos pada bulan ini.' }]
@@ -2451,7 +2451,7 @@ export function AttendanceView({
         r.sem1Count,
         r.sem2Count,
         r.totalCount,
-        r.items.map((it) => `${formatDateMMDDYYYY(it.date)} (${it.hourSlot}${it.subject ? ' · ' + it.subject : ''})`).join('; ') || '-',
+        r.items.map((it) => `${formatDateDDMMYYYY(it.date)} (${it.hourSlot}${it.subject ? ' · ' + it.subject : ''})`).join('; ') || '-',
       ])
     );
   }
@@ -2467,7 +2467,7 @@ export function AttendanceView({
       [`Semester 2 (Jan-Jun ${semesterRange.endYear})`]: r.sem2Count,
       'Total 1 Tahun': r.totalCount,
       'Rincian Kejadian':
-        r.items.map((it) => `${formatDateMMDDYYYY(it.date)} (${it.hourSlot}${it.subject ? ' · ' + it.subject : ''})`).join('; ') || '-',
+        r.items.map((it) => `${formatDateDDMMYYYY(it.date)} (${it.hourSlot}${it.subject ? ' · ' + it.subject : ''})`).join('; ') || '-',
     }));
     const ws = XLSX.utils.json_to_sheet(
       rows.length > 0 ? rows : [{ Info: 'Tidak ada data siswa mbolos pada tahun ajaran ini.' }]
@@ -3200,7 +3200,7 @@ export function AttendanceView({
                       Ketidakhadiran
                     </span>
                     <span aria-hidden="true">·</span>
-                    <span className="font-mono tabular-nums">{formatDateMMDDYYYY(absDate)}</span>
+                    <span className="font-mono tabular-nums">{formatDateDDMMYYYY(absDate)}</span>
                     <span aria-hidden="true">·</span>
                     <span className="font-mono tabular-nums">{activeStudentsTotal} siswa aktif</span>
                     <span aria-hidden="true">·</span>
@@ -3425,7 +3425,7 @@ export function AttendanceView({
                 </span>
                 <div>
                   <h3 className="text-sm font-bold text-slate-800 leading-tight">
-                    Formulir Catat Sakit, Izin, atau Alpha Hari Ini ({formatDateMMDDYYYY(today)})
+                    Formulir Catat Sakit, Izin, atau Alpha Hari Ini ({formatDateDDMMYYYY(today)})
                   </h3>
                   <p className="text-[11px] text-slate-500">
                     Input cepat khusus {formatFullIndoDate(today)} tanpa memilih tanggal.
@@ -3530,7 +3530,7 @@ export function AttendanceView({
                   </div>
                   <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 font-mono tabular-nums">
                     <Lock className="w-3 h-3 shrink-0" />
-                    Tanggal otomatis: {formatDateMMDDYYYY(today)}
+                    Tanggal otomatis: {formatDateDDMMYYYY(today)}
                   </span>
                 </div>
 
@@ -4022,7 +4022,7 @@ export function AttendanceView({
                         <span className="font-bold">{existingAbsenceForSelection.status}</span>{' '}
                         pada tanggal{' '}
                         <span className="font-mono tabular-nums">
-                          {formatDateMMDDYYYY(absDate)}
+                          {formatDateDDMMYYYY(absDate)}
                         </span>
                         {existingAbsenceForSelection.note
                           ? ` (${existingAbsenceForSelection.note})`
@@ -4034,7 +4034,7 @@ export function AttendanceView({
                         Kelas ini tercatat <span className="font-bold">Masuk Semua (100%)</span>{' '}
                         pada tanggal{' '}
                         <span className="font-mono tabular-nums">
-                          {formatDateMMDDYYYY(absDate)}
+                          {formatDateDDMMYYYY(absDate)}
                         </span>
                         . Mengirim ketidakhadiran akan langsung menimpa status Masuk Semua.
                       </>
@@ -4647,7 +4647,7 @@ export function AttendanceView({
                   )}
                   {listAbsDate && (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-medium">
-                      Tanggal: {formatDateMMDDYYYY(listAbsDate)}
+                      Tanggal: {formatDateDDMMYYYY(listAbsDate)}
                     </span>
                   )}
                   {listAbsSearch.trim() && (
@@ -4736,7 +4736,7 @@ export function AttendanceView({
                     return (
                       <tr key={item.id} className="hover:bg-amber-50/40 transition-colors">
                         <td className="py-2 px-3 font-mono tabular-nums text-xs text-slate-600 whitespace-nowrap">
-                          {formatDateMMDDYYYY(item.date)}
+                          {formatDateDDMMYYYY(item.date)}
                         </td>
                         <td className="py-2 px-2.5">
                           <div className="font-semibold text-slate-900">
@@ -4857,7 +4857,7 @@ export function AttendanceView({
                       Kehadiran 100%
                     </span>
                     <span aria-hidden="true">·</span>
-                    <span className="font-mono tabular-nums">{formatDateMMDDYYYY(fullDate)}</span>
+                    <span className="font-mono tabular-nums">{formatDateDDMMYYYY(fullDate)}</span>
                     <span aria-hidden="true">·</span>
                     <span className="font-mono tabular-nums">{masukSemuaStats.totalClasses} kelas</span>
                     <span aria-hidden="true">·</span>
@@ -5033,7 +5033,7 @@ export function AttendanceView({
                 </span>
                 <div>
                   <h3 className="text-sm font-bold text-slate-800 leading-tight">
-                    Cek Cepat Kehadiran Penuh Hari Ini ({formatDateMMDDYYYY(today)})
+                    Cek Cepat Kehadiran Penuh Hari Ini ({formatDateDDMMYYYY(today)})
                   </h3>
                   <p className="text-[11px] text-slate-500">
                     Pilih tingkat &amp; kelas untuk menandai 100% hadir dengan sekali klik.
@@ -5313,7 +5313,7 @@ export function AttendanceView({
                         Kelas ini sudah tercatat <span className="font-bold">Masuk Semua</span>{' '}
                         pada tanggal{' '}
                         <span className="font-mono tabular-nums">
-                          {formatDateMMDDYYYY(fullDate)}
+                          {formatDateDDMMYYYY(fullDate)}
                         </span>
                         . Mengirim ulang akan langsung menimpa data lama.
                       </>
@@ -5325,7 +5325,7 @@ export function AttendanceView({
                         </span>{' '}
                         pada tanggal{' '}
                         <span className="font-mono tabular-nums">
-                          {formatDateMMDDYYYY(fullDate)}
+                          {formatDateDDMMYYYY(fullDate)}
                         </span>
                         . Mengirim Kelas Masuk Semua akan langsung menimpa data ketidakhadiran
                         tersebut.
@@ -5746,7 +5746,7 @@ export function AttendanceView({
                   )}
                   {filterDate && (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-100 text-sky-800 font-medium">
-                      Tanggal: {formatDateMMDDYYYY(filterDate)}
+                      Tanggal: {formatDateDDMMYYYY(filterDate)}
                     </span>
                   )}
                   {listFullSearch.trim() && (
@@ -5814,7 +5814,7 @@ export function AttendanceView({
                     return (
                       <tr key={item.id} className="hover:bg-emerald-50/35 transition-colors">
                         <td className="py-2 px-3 font-mono tabular-nums text-xs text-slate-600 whitespace-nowrap">
-                          {formatDateMMDDYYYY(item.date)}
+                          {formatDateDDMMYYYY(item.date)}
                         </td>
                         <td className="py-2 px-2.5 font-semibold text-slate-900 whitespace-nowrap">
                           {cls?.name || '—'}
@@ -5949,7 +5949,7 @@ export function AttendanceView({
                 </span>
                 <div>
                   <h3 className="text-base font-semibold text-slate-900">
-                    Status Kelas {statusDate === today ? 'Hari Ini' : `Tanggal ${formatDateMMDDYYYY(statusDate)}`}
+                    Status Kelas {statusDate === today ? 'Hari Ini' : `Tanggal ${formatDateDDMMYYYY(statusDate)}`}
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
                     {formatFullIndoDate(statusDate)} · Menampilkan {rows.length} kelas
@@ -6716,7 +6716,7 @@ export function AttendanceView({
                         <RefreshCw className={`w-3.5 h-3.5 ${calIsSyncing ? 'animate-spin' : ''}`} />
                       </button>
                       <span className="text-[11px] text-white font-mono tabular-nums bg-white/15 border border-white/25 px-2 py-0.5 rounded-lg shrink-0">
-                        {formatDateMMDDYYYY(effectiveCalendarDate)}
+                        {formatDateDDMMYYYY(effectiveCalendarDate)}
                       </span>
                     </div>
                   </div>
@@ -7517,7 +7517,7 @@ export function AttendanceView({
                     return (
                       <tr key={item.id} className="hover:bg-emerald-50/35 transition-colors">
                         <td className="py-2 px-3 font-mono tabular-nums text-xs text-slate-600 whitespace-nowrap">
-                          {formatDateMMDDYYYY(item.date)}
+                          {formatDateDDMMYYYY(item.date)}
                         </td>
                         <td className="py-2 px-2.5 font-semibold text-slate-900 whitespace-nowrap">
                           {cls?.name || '—'}
@@ -7557,7 +7557,7 @@ export function AttendanceView({
                       Semester 1 (Juli – Desember {semesterRange.startYear})
                     </h4>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Periode {formatDateMMDDYYYY(semesterRange.sem1Start)} s/d {formatDateMMDDYYYY(semesterRange.sem1End)}
+                      Periode {formatDateDDMMYYYY(semesterRange.sem1Start)} s/d {formatDateDDMMYYYY(semesterRange.sem1End)}
                     </p>
                   </div>
                   <span className="text-xs font-mono tabular-nums font-semibold text-emerald-700 whitespace-nowrap">
@@ -7602,7 +7602,7 @@ export function AttendanceView({
                       Semester 2 (Januari – Juni {semesterRange.endYear})
                     </h4>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Periode {formatDateMMDDYYYY(semesterRange.sem2Start)} s/d {formatDateMMDDYYYY(semesterRange.sem2End)}
+                      Periode {formatDateDDMMYYYY(semesterRange.sem2Start)} s/d {formatDateDDMMYYYY(semesterRange.sem2End)}
                     </p>
                   </div>
                   <span className="text-xs font-mono tabular-nums font-semibold text-emerald-700 whitespace-nowrap">
@@ -7963,7 +7963,7 @@ export function AttendanceView({
                     <span className="font-mono tabular-nums">{activeStudentsTotal} siswa aktif</span>
                     <span aria-hidden="true">·</span>
                     <span className="font-mono tabular-nums">
-                      {mbolosInputStats.totalEvents} kejadian ({formatDateMMDDYYYY(mbolosDate)})
+                      {mbolosInputStats.totalEvents} kejadian ({formatDateDDMMYYYY(mbolosDate)})
                     </span>
                     <span aria-hidden="true">·</span>
                     <span className="font-mono tabular-nums">
@@ -8009,7 +8009,7 @@ export function AttendanceView({
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="text-xs font-semibold text-rose-700">
-                      Total Mbolos ({formatDateMMDDYYYY(mbolosDate)})
+                      Total Mbolos ({formatDateDDMMYYYY(mbolosDate)})
                     </div>
                     <div className="text-2xl font-bold text-slate-900 font-mono tabular-nums mt-1">
                       {mbolosInputStats.totalEvents}
@@ -8164,7 +8164,7 @@ export function AttendanceView({
                       <>
                         Siswa ini sudah tercatat mbolos pada{' '}
                         <span className="font-bold">{existingTruancyForSelection.hourSlot}</span>{' '}
-                        tanggal <span className="font-mono tabular-nums">{formatDateMMDDYYYY(mbolosDate)}</span>. Menyimpan akan memperbarui catatan lama tersebut.
+                        tanggal <span className="font-mono tabular-nums">{formatDateDDMMYYYY(mbolosDate)}</span>. Menyimpan akan memperbarui catatan lama tersebut.
                       </>
                     ) : (
                       'Menyimpan akan memperbarui data mbolos yang sedang diedit.'
@@ -8743,7 +8743,7 @@ export function AttendanceView({
                     return (
                       <tr key={item.id} className="hover:bg-rose-50/40 transition-colors">
                         <td className="py-2 px-3 font-mono tabular-nums text-xs text-slate-600 whitespace-nowrap">
-                          {formatDateMMDDYYYY(item.date)}
+                          {formatDateDDMMYYYY(item.date)}
                         </td>
                         <td className="py-2 px-2.5">
                           <div className="font-semibold text-slate-900">
@@ -9153,7 +9153,7 @@ export function AttendanceView({
                           <div className="space-y-1">
                             {row.items.map((it) => (
                               <div key={it.id} className="flex flex-wrap items-center gap-1.5">
-                                <span className="font-mono text-slate-700 font-semibold">{formatDateMMDDYYYY(it.date)}</span>
+                                <span className="font-mono text-slate-700 font-semibold">{formatDateDDMMYYYY(it.date)}</span>
                                 <span className="text-rose-700 font-medium">({it.hourSlot})</span>
                                 {it.subject && <span className="text-slate-600">· {it.subject}</span>}
                                 {it.note && <span className="text-slate-400">— {it.note}</span>}
@@ -9190,7 +9190,7 @@ export function AttendanceView({
                     Semester 1 (Juli – Desember {semesterRange.startYear})
                   </h4>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Periode {formatDateMMDDYYYY(semesterRange.sem1Start)} s/d {formatDateMMDDYYYY(semesterRange.sem1End)}
+                    Periode {formatDateDDMMYYYY(semesterRange.sem1Start)} s/d {formatDateDDMMYYYY(semesterRange.sem1End)}
                   </p>
                 </div>
                 <div className="text-right">
@@ -9212,7 +9212,7 @@ export function AttendanceView({
                     Semester 2 (Januari – Juni {semesterRange.endYear})
                   </h4>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Periode {formatDateMMDDYYYY(semesterRange.sem2Start)} s/d {formatDateMMDDYYYY(semesterRange.sem2End)}
+                    Periode {formatDateDDMMYYYY(semesterRange.sem2Start)} s/d {formatDateDDMMYYYY(semesterRange.sem2End)}
                   </p>
                 </div>
                 <div className="text-right">
@@ -9327,7 +9327,7 @@ export function AttendanceView({
                           <div className="space-y-0.5">
                             {row.items.slice(0, 5).map((it) => (
                               <div key={it.id}>
-                                <span className="font-mono font-semibold text-slate-700">{formatDateMMDDYYYY(it.date)}</span>{' '}
+                                <span className="font-mono font-semibold text-slate-700">{formatDateDDMMYYYY(it.date)}</span>{' '}
                                 <span className="text-rose-700">({it.hourSlot})</span>
                                 {it.subject ? ` · ${it.subject}` : ''}
                               </div>

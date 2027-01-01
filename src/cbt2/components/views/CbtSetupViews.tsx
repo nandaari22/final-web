@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { formatDateMMDDYYYY } from '../../../utils/dateFormat.ts';
+import { formatDateDDMMYYYY } from '../../../utils/dateFormat.ts';
 import { ADMIN_DELETE_LOCK_TITLE, isCurrentActorAdmin } from '../../../utils/deleteGuard.ts';
 import {
   Building2,
@@ -1777,7 +1777,7 @@ export const CbtSetupViews: React.FC<CbtSetupViewsProps> = ({ route, db, onRefre
                           </span>
                           <span aria-hidden="true">·</span>
                           <span>
-                            {formatDateMMDDYYYY(item.jadwal.tgl_mulai)} – {formatDateMMDDYYYY(item.jadwal.tgl_selesai)}
+                            {formatDateDDMMYYYY(item.jadwal.tgl_mulai)} – {formatDateDDMMYYYY(item.jadwal.tgl_selesai)}
                           </span>
                           {item.jenis?.kode_jenis && (
                             <>

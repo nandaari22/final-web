@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { DateInput } from '../../../components/DateInput.tsx';
-import { formatDateMMDDYYYY } from '../../../utils/dateFormat.ts';
+import { formatDateDDMMYYYY } from '../../../utils/dateFormat.ts';
 import { ADMIN_DELETE_LOCK_TITLE, isCurrentActorAdmin } from '../../../utils/deleteGuard.ts';
 import {
   Activity,
@@ -114,7 +114,7 @@ function useLiveClock() {
       minute: '2-digit',
       second: '2-digit',
     }),
-    dateText: formatDateMMDDYYYY(now),
+    dateText: formatDateDDMMYYYY(now),
   };
 }
 

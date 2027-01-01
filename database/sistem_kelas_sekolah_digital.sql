@@ -1,6 +1,6 @@
 -- ==========================================================================
 -- Sistem Kelas Sekolah Digital (RuangKelas) - Complete Live SQL Dump
--- Generated dynamically on 2027-01-01T13:04:58.984Z
+-- Generated dynamically on 2027-01-01T14:36:24.988Z
 -- Target: MySQL / MariaDB / phpMyAdmin (PHP 8.0+)
 -- Target Database Name: sekolahku
 -- ==========================================================================
@@ -605,7 +605,7 @@ INSERT INTO `presence_daily_history` (`id`, `history_date`, `account_key`, `port
 INSERT INTO `presence_daily_history` (`id`, `history_date`, `account_key`, `portal`, `user_id`, `username`, `name`, `role`, `class_name`, `last_menu_label`, `first_login_at`, `last_seen_at`, `last_accounted_at`, `active_seconds`, `login_count`, `last_session_id`) VALUES ('d07112c53992fdb2617fd3a26ec5e6aa47c2e53d', '2026-12-27', 'staff::usr-1::administrator sistem::admin::', 'staff', 'usr-1', 'admin', 'Administrator Sistem', 'admin', '', 'Dashboard', 1798305033, 1798374514, 1798374514, 431, 3, 'sid-fc2cb0e4-77af-4c4e-ad3e-ad069e4e81fb');
 INSERT INTO `presence_daily_history` (`id`, `history_date`, `account_key`, `portal`, `user_id`, `username`, `name`, `role`, `class_name`, `last_menu_label`, `first_login_at`, `last_seen_at`, `last_accounted_at`, `active_seconds`, `login_count`, `last_session_id`) VALUES ('21c10ae673c296c15a4bc797aa4555cb73e30c73', '2026-12-28', 'staff::usr-1::administrator sistem::admin::', 'staff', 'usr-1', 'admin', 'Administrator Sistem', 'admin', '', 'Administrator Sistem', 1798455838, 1798471681, 1798471681, 1600, 4, 'sid-3427e443-35a7-4c80-8c6e-b37d52becde4');
 INSERT INTO `presence_daily_history` (`id`, `history_date`, `account_key`, `portal`, `user_id`, `username`, `name`, `role`, `class_name`, `last_menu_label`, `first_login_at`, `last_seen_at`, `last_accounted_at`, `active_seconds`, `login_count`, `last_session_id`) VALUES ('ee531f69f7595e34cd5199dc4c5a5fcd78423daa', '2026-12-31', 'staff::usr-1::administrator sistem::admin::', 'staff', 'usr-1', 'admin', 'Administrator Sistem', 'admin', '', 'Dashboard', 1798681073, 1798735342, 1798735342, 1118, 6, 'sid-dcde0d5e-a4b8-4ae1-8367-defea7a96cdb');
-INSERT INTO `presence_daily_history` (`id`, `history_date`, `account_key`, `portal`, `user_id`, `username`, `name`, `role`, `class_name`, `last_menu_label`, `first_login_at`, `last_seen_at`, `last_accounted_at`, `active_seconds`, `login_count`, `last_session_id`) VALUES ('9b916451578ad3fd3975fa17210408afd4afc0dd', '2027-01-01', 'staff::usr-1::administrator sistem::admin::', 'staff', 'usr-1', 'admin', 'Administrator Sistem', 'admin', '', 'Administrator Sistem', 1798739626, 1798808689, 1798808689, 787, 7, 'sid-08ef90d9-a3d6-4891-b684-00e7087ed0dc');
+INSERT INTO `presence_daily_history` (`id`, `history_date`, `account_key`, `portal`, `user_id`, `username`, `name`, `role`, `class_name`, `last_menu_label`, `first_login_at`, `last_seen_at`, `last_accounted_at`, `active_seconds`, `login_count`, `last_session_id`) VALUES ('9b916451578ad3fd3975fa17210408afd4afc0dd', '2027-01-01', 'staff::usr-1::administrator sistem::admin::', 'staff', 'usr-1', 'admin', 'Administrator Sistem', 'admin', '', 'Administrator Sistem', 1798739626, 1798814182, 1798814182, 2500, 12, 'sid-28366230-8338-47a0-ad08-a9aa056cc9e7');
 
 DROP TABLE IF EXISTS `cbt_admin`;
 CREATE TABLE `cbt_admin` (

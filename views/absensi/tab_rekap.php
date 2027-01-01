@@ -203,7 +203,7 @@
           <div class="flex items-center justify-between gap-2 pb-3 border-b border-blue-100">
             <div>
               <h4 class="text-sm font-bold text-slate-900">Semester 1 (Juli – Desember <?= $semStartYear ?>)</h4>
-              <p class="text-xs text-slate-500 mt-0.5">Periode <?= e($rangeSem1['start']) ?> s/d <?= e($rangeSem1['end']) ?></p>
+              <p class="text-xs text-slate-500 mt-0.5">Periode <?= e(formatIndoDate((string)$rangeSem1['start'])) ?> s/d <?= e(formatIndoDate((string)$rangeSem1['end'])) ?></p>
             </div>
             <span class="text-xs font-mono tabular-nums font-semibold text-emerald-700 whitespace-nowrap"><?= count($fullSem1) ?>x Masuk Semua</span>
           </div>
@@ -222,7 +222,7 @@
           <div class="flex items-center justify-between gap-2 pb-3 border-b border-emerald-100">
             <div>
               <h4 class="text-sm font-bold text-slate-900">Semester 2 (Januari – Juni <?= $semEndYear ?>)</h4>
-              <p class="text-xs text-slate-500 mt-0.5">Periode <?= e($rangeSem2['start']) ?> s/d <?= e($rangeSem2['end']) ?></p>
+              <p class="text-xs text-slate-500 mt-0.5">Periode <?= e(formatIndoDate((string)$rangeSem2['start'])) ?> s/d <?= e(formatIndoDate((string)$rangeSem2['end'])) ?></p>
             </div>
             <span class="text-xs font-mono tabular-nums font-semibold text-emerald-700 whitespace-nowrap"><?= count($fullSem2) ?>x Masuk Semua</span>
           </div>

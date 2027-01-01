@@ -1,5 +1,5 @@
 import { DateInput } from './DateInput.tsx';
-import { formatDateMMDDYYYY } from '../utils/dateFormat.ts';
+import { formatDateDDMMYYYY } from '../utils/dateFormat.ts';
 import {
   BookCheck,
   BookOpen,
@@ -502,7 +502,7 @@ export function TeachingJournalView({
                     <td className="py-3.5 px-4 font-mono tabular-nums text-xs font-bold text-slate-700 whitespace-nowrap">
                       <span className="inline-flex items-center gap-1.5">
                         <CalendarDays className="w-3.5 h-3.5 text-orange-500 shrink-0" />
-                        <span>{formatDateMMDDYYYY(item.date)}</span>
+                        <span>{formatDateDDMMYYYY(item.date)}</span>
                       </span>
                     </td>
                     <td className="py-3.5 px-4 whitespace-nowrap">
@@ -780,7 +780,7 @@ export function TeachingJournalView({
         title="Hapus Catatan Jurnal Mengajar"
         itemName={
           deleteTarget
-            ? `${formatDateMMDDYYYY(deleteTarget.date)} · ${deleteTarget.subject} (${deleteTarget.topic || '-'})`
+            ? `${formatDateDDMMYYYY(deleteTarget.date)} · ${deleteTarget.subject} (${deleteTarget.topic || '-'})`
             : undefined
         }
         message="Apakah Anda yakin ingin menghapus catatan jurnal mengajar ini?"

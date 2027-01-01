@@ -104,12 +104,15 @@ $previewImageAlpha = round((100 - $loginOpacity) / 100, 2);
 $previewLogo = normalizeMediaUrl((string)($loginSettings['logoUrl'] ?? ''));
 $previewWebsiteLogo = normalizeMediaUrl((string)($loginSettings['websiteLogoUrl'] ?? ''));
 $previewBg = normalizeMediaUrl((string)($loginSettings['backgroundUrl'] ?? ''));
+$appPreviewBg = normalizeMediaUrl((string)($loginSettings['appBackgroundUrl'] ?? ''));
 $appBgOpacity = max(1, min(100, (int)($loginSettings['appBackgroundOpacity'] ?? 80)));
 $appPreviewImageAlpha = round((100 - $appBgOpacity) / 100, 2);
-$appPreviewAnimAlpha = $appPreviewBg !== '' ? 1 : round(max(0.28, (100 - $appBgOpacity) / 100), 2);
 $appBgColor = preg_match('/^#[0-9a-fA-F]{6}$/', (string)($loginSettings['appBackgroundColor'] ?? ''))
     ? strtolower((string)$loginSettings['appBackgroundColor'])
     : '';
+$appPreviewAnimAlpha = $appBgColor !== ''
+    ? $appPreviewImageAlpha
+    : ($appPreviewBg !== '' ? 1 : round(max(0.28, (100 - $appBgOpacity) / 100), 2));
 $rawAppWhiteScreenAnim = strtolower(trim((string)($loginSettings['appWhiteScreenAnim'] ?? 'aurora')));
 if ($rawAppWhiteScreenAnim === 'carbon') $rawAppWhiteScreenAnim = 'pearl';
 if ($rawAppWhiteScreenAnim === 'stars') $rawAppWhiteScreenAnim = 'frost';
@@ -228,6 +231,7 @@ $navActiveBgDarkAttr = $navActiveBgMode === 'solid' ? ($isHexDarkHelper($navActi
 $navBgOpacity = max(1, min(100, (int)($loginSettings['navBackgroundOpacity'] ?? 80)));
 $navPreviewImageAlpha = round((100 - $navBgOpacity) / 100, 2);
 $navPreviewBg = normalizeMediaUrl((string)($loginSettings['navBackgroundUrl'] ?? ''));
+$navPreviewAnimAlpha = $navPreviewBg !== '' ? 1 : round(max(0.25, (100 - $navBgOpacity) / 100), 2);
 $navBgColor = preg_match('/^#[0-9a-fA-F]{6}$/', (string)($loginSettings['navBackgroundColor'] ?? ''))
     ? strtolower((string)$loginSettings['navBackgroundColor'])
     : '';
@@ -237,7 +241,7 @@ $navIconColor = preg_match('/^#[0-9a-fA-F]{6}$/', (string)($loginSettings['navIc
 $navHoverColor = preg_match('/^#[0-9a-fA-F]{6}$/', (string)($loginSettings['navHoverColor'] ?? ''))
     ? strtolower((string)$loginSettings['navHoverColor'])
     : '';
-$isNavPreviewDark = $isHexDarkHelper($navBgColor);
+$isNavPreviewDark = $isHexDarkHelper($navBgColor) && $navPreviewImageAlpha >= 0.45;
 $navBrandTextAnimOptions = [
     ['mode' => 'aurora', 'label' => 'Aurora', 'swatch' => 'linear-gradient(110deg, #bae6fd 0%, #6ee7b7 52%, #fde047 100%)'],
     ['mode' => 'rainbow', 'label' => 'Pelangi', 'swatch' => 'linear-gradient(90deg, #ff6b6b 0%, #facc15 25%, #34d399 50%, #38bdf8 75%, #c084fc 100%)'],
@@ -1308,8 +1312,8 @@ $resolvedWebsiteLogo = $previewWebsiteLogo !== '' ? $previewWebsiteLogo : $previ
         </div>
       </div>
 
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
-        <div class="p-2.5 rounded-lg border border-sky-200/80 bg-gradient-to-br from-sky-50/50 to-white space-y-2.5 flex flex-col justify-between">
+      <div class="max-w-2xl mx-auto">
+        <div class="p-3 rounded-lg border border-sky-200/80 bg-gradient-to-br from-sky-50/50 to-white space-y-3">
           <div class="space-y-2">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-bold text-slate-800">Gambar Background Semua Tampilan</span>
@@ -1323,21 +1327,25 @@ $resolvedWebsiteLogo = $previewWebsiteLogo !== '' ? $previewWebsiteLogo : $previ
                 </button>
               </div>
             </div>
-            <div
-              id="abg-thumb-screen"
-              data-nfc-screen="<?= e($appWhiteScreenAnim) ?>"<?= $appBgColor !== '' ? ' data-abg-tinted="1" style="--abg-tint-color: ' . e($appBgColor) . ';"' : '' ?>
-              class="nfc-screen abg-anim-screen relative h-28 rounded-lg border border-slate-200 overflow-hidden flex items-center justify-center"
-            >
-              <span class="nfc-grid" aria-hidden="true"></span>
-              <span class="nfc-orb nfc-orb-a" aria-hidden="true"></span>
-              <span class="nfc-orb nfc-orb-b" aria-hidden="true"></span>
-              <span class="nfc-sheen" aria-hidden="true"></span>
-              <img id="abg-thumb-img" src="<?= e($appPreviewBg) ?>" alt="Background semua tampilan" class="<?= $appPreviewBg === '' ? 'hidden ' : '' ?>relative z-10 w-full h-full object-cover" style="opacity: <?= e((string)$appPreviewImageAlpha) ?>;">
-              <span id="abg-thumb-empty" class="<?= $appPreviewBg !== '' ? 'hidden ' : '' ?>relative z-10 text-[11px] text-slate-600 font-medium px-3 text-center">Latar animasi sejuk default (opsional: pilih atau unggah gambar)</span>
+            <div id="abg-thumb-screen" class="relative h-32 rounded-lg border border-slate-200 bg-[#f8fafc] overflow-hidden flex items-center justify-center shadow-2xs">
+              <div
+                id="abg-thumb-anim"
+                data-nfc-screen="<?= e($appWhiteScreenAnim) ?>"<?= $appBgColor !== '' ? ' data-abg-tinted="1"' : '' ?>
+                class="nfc-screen abg-anim-screen border-0 rounded-none shadow-none absolute inset-0 w-full h-full pointer-events-none"
+                style="opacity: <?= e((string)$appPreviewAnimAlpha) ?>;<?= $appBgColor !== '' ? ' --abg-tint-color: ' . e($appBgColor) . ';' : '' ?>"
+              >
+                <span class="nfc-grid" aria-hidden="true"></span>
+                <span class="nfc-orb nfc-orb-a" aria-hidden="true"></span>
+                <span class="nfc-orb nfc-orb-b" aria-hidden="true"></span>
+                <span class="nfc-sheen" aria-hidden="true"></span>
+              </div>
+              <img id="abg-thumb-img" src="<?= e($appPreviewBg) ?>" alt="Background semua tampilan" class="<?= $appPreviewBg === '' ? 'hidden ' : '' ?>z-10 absolute inset-0 w-full h-full object-cover pointer-events-none" style="opacity: <?= e((string)$appPreviewImageAlpha) ?>;">
+              <span id="abg-thumb-empty" class="<?= $appPreviewBg !== '' ? 'hidden ' : '' ?>relative z-20 text-[11px] text-slate-700 font-medium px-3 text-center"><?= $appBgColor !== '' ? 'Warna ' . strtoupper(e($appBgColor)) . ' · ' . $appBgOpacity . '% Transparan' : 'Latar animasi sejuk default (opsional: pilih atau unggah gambar)' ?></span>
+              <span id="abg-thumb-pct" class="absolute top-2 right-2 z-20 px-1.5 py-0.5 rounded-md bg-white/90 border border-slate-200/90 text-[9.5px] font-mono font-bold text-slate-700 shadow-2xs"><?= $appBgOpacity ?>% Transparan · <?= 100 - $appBgOpacity ?>% Jelas</span>
             </div>
 
             <input id="abg-white-anim" type="hidden" value="<?= e($appWhiteScreenAnim) ?>">
-            <div class="rounded-lg bg-white/95 border border-sky-200/80 p-2 space-y-1.5">
+            <div class="rounded-lg bg-white/95 border border-sky-200/80 p-2.5 space-y-1.5">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <span class="text-[10.5px] font-bold text-slate-800">Sisipan Animasi Layar Sejuk (10 Variasi)</span>
                 <span id="abg-white-anim-label" class="px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200/80 text-[10px] font-bold text-sky-700"><?= e($appWhiteScreenAnimLabel) ?></span>
@@ -1360,68 +1368,17 @@ $resolvedWebsiteLogo = $previewWebsiteLogo !== '' ? $previewWebsiteLogo : $previ
           </div>
           <input id="abg-url" type="hidden" value="<?= e($loginSettings['appBackgroundUrl'] ?? '') ?>">
           <input id="abg-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden" onchange="uploadAppBgImg(event)">
-          <div class="grid grid-cols-2 gap-1.5">
-            <button type="button" onclick="openMediaModal('appBackground')" class="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-sky-900 bg-white hover:bg-sky-50 border border-sky-200 rounded-lg cursor-pointer">
+          <div class="grid grid-cols-2 gap-2 pt-1">
+            <button type="button" onclick="openMediaModal('appBackground')" class="inline-flex items-center justify-center gap-1 px-3 py-1.5 text-xs font-semibold text-sky-900 bg-white hover:bg-sky-50 border border-sky-200 rounded-lg cursor-pointer">
               <i data-lucide="folder-open" class="w-3.5 h-3.5 text-sky-600 shrink-0"></i>
               Pilih dari Drive
             </button>
-            <button type="button" onclick="document.getElementById('abg-file').click()" class="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-lg cursor-pointer">
+            <button type="button" onclick="document.getElementById('abg-file').click()" class="inline-flex items-center justify-center gap-1 px-3 py-1.5 text-xs font-semibold text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-lg cursor-pointer">
               <i data-lucide="image-plus" class="w-3.5 h-3.5 shrink-0"></i>
               Unggah Baru
             </button>
           </div>
-        </div>
-
-        <div class="p-2.5 rounded-lg border border-indigo-200/80 bg-gradient-to-br from-indigo-50/40 to-white space-y-2 flex flex-col justify-between">
-          <div class="space-y-1.5">
-            <span class="block text-[11px] font-bold text-slate-800">
-              Pratinjau Langsung (<span id="abg-preview-pct"><?= $appBgOpacity ?></span>% Transparan)
-            </span>
-            <?php
-            $abgLiveStyle = $appBgColor !== '' ? 'background-color: ' . e($appBgColor) . ';' : '';
-            $abgLiveAnimParts = ['opacity: ' . e((string)$appPreviewAnimAlpha) . ';'];
-            if ($appBgColor !== '') $abgLiveAnimParts[] = '--abg-tint-color: ' . e($appBgColor) . ';';
-            $abgLiveAnimStyle = implode(' ', $abgLiveAnimParts);
-            ?>
-            <div id="abg-live-screen" class="relative h-44 sm:h-52 rounded-lg bg-[#f8fafc] overflow-hidden border border-sky-200 p-2.5 flex gap-2.5"<?= $abgLiveStyle !== '' ? ' style="' . $abgLiveStyle . '"' : '' ?>>
-              <div id="abg-live-anim" data-nfc-screen="<?= e($appWhiteScreenAnim) ?>"<?= $appBgColor !== '' ? ' data-abg-tinted="1"' : '' ?> class="nfc-screen abg-anim-screen border-0 rounded-none shadow-none absolute inset-0 w-full h-full pointer-events-none" style="<?= $abgLiveAnimStyle ?>">
-                <span class="nfc-grid" aria-hidden="true"></span>
-                <span class="nfc-orb nfc-orb-a" aria-hidden="true"></span>
-                <span class="nfc-orb nfc-orb-b" aria-hidden="true"></span>
-                <span class="nfc-sheen" aria-hidden="true"></span>
-              </div>
-              <img id="abg-live-img" src="<?= e($appPreviewBg) ?>" alt="Pratinjau background semua tampilan" class="<?= $appPreviewBg === '' ? 'hidden ' : '' ?>z-0 absolute inset-0 w-full h-full object-cover pointer-events-none" style="opacity: <?= e((string)$appPreviewImageAlpha) ?>;">
-              <div class="relative z-10 w-14 rounded-md bg-white/90 border border-indigo-100 p-1.5 space-y-1.5 shrink-0">
-                <div class="h-3 rounded bg-indigo-500/80"></div>
-                <div class="h-2 rounded bg-slate-300"></div>
-                <div class="h-2 rounded bg-slate-300"></div>
-                <div class="h-2 rounded bg-slate-200"></div>
-                <div class="h-2 rounded bg-slate-200"></div>
-              </div>
-              <div class="relative z-10 flex-1 flex flex-col gap-1.5 min-w-0">
-                <div class="h-6 rounded-md bg-white/90 border border-indigo-100 px-2 flex items-center justify-between">
-                  <div class="h-2 w-20 rounded bg-slate-700/70"></div>
-                  <div class="h-3 w-8 rounded bg-indigo-500/80"></div>
-                </div>
-                <div class="grid grid-cols-2 gap-1.5">
-                  <div class="rounded-md bg-white/90 border border-slate-200/90 p-2 space-y-1">
-                    <div class="h-1.5 w-10 rounded bg-sky-500/70"></div>
-                    <div class="h-3 w-8 rounded bg-slate-800/80"></div>
-                  </div>
-                  <div class="rounded-md bg-white/90 border border-slate-200/90 p-2 space-y-1">
-                    <div class="h-1.5 w-10 rounded bg-emerald-500/70"></div>
-                    <div class="h-3 w-8 rounded bg-slate-800/80"></div>
-                  </div>
-                </div>
-                <div class="flex-1 rounded-md bg-white/90 border border-slate-200/90 p-2 space-y-1.5">
-                  <div class="h-2 w-2/5 rounded bg-slate-300"></div>
-                  <div class="h-1.5 w-full rounded bg-slate-200/90"></div>
-                  <div class="h-1.5 w-4/5 rounded bg-slate-200/90"></div>
-                </div>
-              </div>
-            </div>
-          </div>
-          <button type="submit" id="abg-submit-btn" class="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-700 hover:to-indigo-700 disabled:opacity-50 rounded-lg cursor-pointer">
+          <button type="submit" id="abg-submit-btn" class="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-700 hover:to-indigo-700 disabled:opacity-50 rounded-lg cursor-pointer shadow-2xs">
             <i data-lucide="save" class="w-3.5 h-3.5"></i>
             <span id="abg-submit-label">Simpan Tampilan Semua Halaman</span>
           </button>
@@ -1621,7 +1578,7 @@ $resolvedWebsiteLogo = $previewWebsiteLogo !== '' ? $previewWebsiteLogo : $previ
               . ($nfcInitBgDark !== '' ? ' data-nav-active-bg-dark="' . e($nfcInitBgDark) . '"' : '')
               . (count($nfcStageStyleParts) > 0 ? ' style="' . implode(' ', $nfcStageStyleParts) . '"' : '');
           ?>
-          <div id="nfc-font-screen" data-nfc-screen="<?= e($navWhiteScreenAnim) ?>" class="nfc-screen rounded-xl p-3 space-y-2.5">
+          <div id="nfc-font-screen" data-nfc-screen="<?= e($navWhiteScreenAnim) ?>" class="nfc-screen rounded-xl p-3 space-y-2">
             <span class="nfc-grid" aria-hidden="true"></span>
             <span class="nfc-orb nfc-orb-a" aria-hidden="true"></span>
             <span class="nfc-orb nfc-orb-b" aria-hidden="true"></span>
@@ -1629,9 +1586,9 @@ $resolvedWebsiteLogo = $previewWebsiteLogo !== '' ? $previewWebsiteLogo : $previ
 
             <div class="relative z-10 flex flex-wrap items-center justify-between gap-2">
               <div class="flex items-center gap-1.5 min-w-0">
-                <i data-lucide="type" class="w-3.5 h-3.5 text-indigo-600 shrink-0"></i>
+                <i data-lucide="type" class="w-3.5 h-3.5 text-violet-600 shrink-0"></i>
                 <span class="text-[11px] font-bold text-slate-900">Warna Font Saat Menu Dipilih</span>
-                <span id="nbg-font-color-badge" class="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10px] font-mono font-semibold text-slate-800">
+                <span id="nbg-font-color-badge" class="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-mono font-semibold text-slate-700">
                   <?php
                   if ($navActiveFontColor === '') {
                       echo 'Default';
@@ -1645,17 +1602,7 @@ $resolvedWebsiteLogo = $previewWebsiteLogo !== '' ? $previewWebsiteLogo : $previ
                   ?>
                 </span>
               </div>
-              <button type="button" id="nbg-font-color-reset-btn" onclick="setNavActiveFontColor('')" class="<?= $navActiveFontColor === '' ? 'hidden ' : '' ?>text-[11px] font-semibold text-indigo-600 hover:text-indigo-700 cursor-pointer whitespace-nowrap shrink-0">Reset</button>
-            </div>
-
-            <div id="nfc-preview-stage"<?= $nfcStageAttrs ?> class="relative z-10 rounded-lg bg-white/90 border border-slate-200 px-2.5 py-2 flex items-center justify-between gap-2">
-              <div id="nfc-live-preview-row" class="nav-item nav-item-active relative overflow-hidden flex items-center gap-2 min-w-0 rounded-md px-2.5 py-1 border border-slate-200/60">
-                <span id="nfc-live-preview-chip" class="nav-icon-chip w-5 h-5 rounded flex items-center justify-center shrink-0">
-                  <i data-lucide="layout-dashboard" class="w-3 h-3"></i>
-                </span>
-                <span id="nfc-live-preview-label" data-nav-label="1" class="truncate text-xs font-bold tracking-tight">Menu Aktif Terpilih</span>
-              </div>
-              <span class="text-[10px] font-medium text-slate-500 shrink-0 whitespace-nowrap">Pratinjau di layar putih</span>
+              <button type="button" id="nbg-font-color-reset-btn" onclick="setNavActiveFontColor('')" class="<?= $navActiveFontColor === '' ? 'hidden ' : '' ?>text-[11px] font-semibold text-violet-600 hover:text-violet-700 cursor-pointer whitespace-nowrap shrink-0">Reset</button>
             </div>
 
             <input id="nbg-font-color" type="hidden" value="<?= e($navActiveFontColor) ?>">
@@ -1666,13 +1613,13 @@ $resolvedWebsiteLogo = $previewWebsiteLogo !== '' ? $previewWebsiteLogo : $previ
                   data-nbg-font-swatch="<?= e($preset['value']) ?>"
                   onclick="setNavActiveFontColor('<?= e($preset['value']) ?>')"
                   title="<?= e($preset['label']) ?>"
-                  class="inline-flex items-center gap-1 px-1.5 py-1 rounded-md border text-[10px] font-semibold cursor-pointer transition-colors whitespace-nowrap <?= $isSel ? 'border-indigo-600 bg-white text-indigo-950 ring-2 ring-indigo-500/25 shadow-2xs' : 'border-slate-200/90 bg-white text-slate-700 hover:bg-slate-50' ?>"
+                  class="inline-flex items-center gap-1 px-1.5 py-1 rounded-md border text-[10px] font-semibold cursor-pointer whitespace-nowrap <?= $isSel ? 'border-violet-600 bg-white text-violet-950 ring-2 ring-violet-500/25 shadow-2xs' : 'border-slate-200/90 bg-white text-slate-700 hover:bg-slate-50' ?>"
                 >
                   <span class="w-3 h-3 rounded border border-slate-300 shrink-0 flex items-center justify-center text-[8px] font-extrabold" style="<?= $preset['value'] !== '' ? 'background-color: ' . e($preset['value']) . '; color: ' . ($isDarkHex ? '#fff' : '#0f172a') . ';' : 'background-color: #4f46e5; color: #fff;' ?>">A</span>
                   <span><?= e($preset['label']) ?></span>
                 </button>
               <?php endforeach; ?>
-              <label class="inline-flex items-center gap-1 px-1.5 py-1 rounded-md border border-dashed border-indigo-400 bg-white hover:bg-indigo-50 text-[10px] font-semibold text-indigo-700 cursor-pointer whitespace-nowrap">
+              <label class="inline-flex items-center gap-1 px-1.5 py-1 rounded-md border border-dashed border-violet-400 bg-white hover:bg-violet-50 text-[10px] font-semibold text-violet-700 cursor-pointer whitespace-nowrap">
                 <input id="nbg-font-color-picker" type="color" value="<?= e(($navActiveFontColor !== '' && !str_starts_with($navActiveFontColor, 'grad-')) ? $navActiveFontColor : '#fef08a') ?>" oninput="setNavActiveFontColor(this.value)" class="w-3.5 h-3.5 rounded border-0 p-0 bg-transparent cursor-pointer">
                 <span>Kustom</span>
               </label>
@@ -1695,14 +1642,19 @@ $resolvedWebsiteLogo = $previewWebsiteLogo !== '' ? $previewWebsiteLogo : $previ
         </div>
 
         <!-- Setingan Khusus: Nama di Atas Menu Dashboard -->
-        <div class="p-3.5 rounded-xl bg-white border border-slate-200 space-y-3.5">
-          <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
-            <div class="min-w-0">
-              <h4 class="text-[13px] font-bold text-slate-900 leading-tight">Nama di Atas Menu Dashboard</h4>
-              <p class="text-[11px] text-slate-500 leading-snug mt-0.5">Atur animasi warna teks, animasi ikon gerak, serta warna layar dan animasi latar header sidebar.</p>
+        <div class="p-3 rounded-xl bg-gradient-to-br from-slate-900/[0.03] via-indigo-50/70 to-cyan-50/70 border border-indigo-200/90 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <div class="w-7 h-7 rounded-lg bg-gradient-to-br from-sky-600 via-indigo-600 to-fuchsia-600 text-white flex items-center justify-center shrink-0">
+                <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+              </div>
+              <div class="min-w-0">
+                <h4 class="text-[12px] font-bold text-slate-900 leading-tight">Nama di Atas Menu Dashboard</h4>
+                <p class="text-[10.5px] text-slate-600 leading-snug">Atur sendiri animasi warna teks, animasi ikon gerak, serta warna layar &amp; animasi latar header.</p>
+              </div>
             </div>
-            <button type="button" onclick="resetNavBrandSettings(true)" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer whitespace-nowrap shrink-0 transition-colors">
-              <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+            <button type="button" onclick="resetNavBrandSettings(true)" class="inline-flex items-center gap-1 px-2 py-1 text-[10.5px] font-semibold text-indigo-700 bg-white hover:bg-indigo-50 border border-indigo-200 rounded-md cursor-pointer whitespace-nowrap shrink-0">
+              <i data-lucide="rotate-ccw" class="w-3 h-3"></i>
               Reset Header
             </button>
           </div>
@@ -1714,31 +1666,31 @@ $resolvedWebsiteLogo = $previewWebsiteLogo !== '' ? $previewWebsiteLogo : $previ
           <input id="nbh-screen-anim" type="hidden" value="<?= e($navBrandScreenAnim) ?>">
 
           <!-- Pratinjau Langsung Header Nama di Atas Menu Dashboard -->
-          <div class="rounded-lg overflow-hidden border border-slate-200">
+          <div class="rounded-lg overflow-hidden border border-slate-300/70 shadow-2xs">
             <div id="nbh-preview-ribbon" aria-hidden="true" class="nbh-ribbon" data-nbh-screen-anim="<?= e($navBrandScreenAnim) ?>"></div>
             <div
               id="nbh-preview-bar"
               data-nbh-text-anim="<?= e($navBrandTextAnim) ?>"
               data-nbh-icon-anim="<?= e($navBrandIconAnim) ?>"
               data-nbh-screen-anim="<?= e($navBrandScreenAnim) ?>"<?= $navBrandScreenColor !== '' ? ' data-nbh-custom-screen="1"' : '' ?><?= $isNavBrandPreviewLight ? ' data-nbh-screen-light="1"' : '' ?><?= $nbhPreviewStyle !== '' ? ' style="' . $nbhPreviewStyle . '"' : '' ?>
-              class="nav-header-bar nbh-screen nbh-sheen h-16 px-4 flex items-center justify-between gap-2"
+              class="nav-header-bar nbh-screen nbh-sheen h-14 px-3.5 flex items-center justify-between gap-2"
             >
               <span aria-hidden="true" class="nbh-grid"></span>
               <span aria-hidden="true" class="nbh-orb nbh-orb-a"></span>
               <span aria-hidden="true" class="nbh-orb nbh-orb-b"></span>
               <div class="nbh-brand-btn relative z-10 flex items-center gap-2.5 min-w-0">
-                <div id="nbh-preview-logo-wrap" class="<?= $previewWebsiteLogo === '' ? 'hidden ' : '' ?>nbh-logo-wrap">
+                <div id="nbh-preview-logo-wrap" class="<?= $previewWebsiteLogo === '' ? 'hidden ' : '' ?>nbh-logo-wrap !w-9 !h-9">
                   <div class="nbh-logo-inner bg-white/95 p-0.5">
-                    <img id="nbh-preview-logo-img" src="<?= e($previewWebsiteLogo) ?>" alt="Logo Header" class="nbh-logo-img w-full h-full rounded-[8px] object-contain">
+                    <img id="nbh-preview-logo-img" src="<?= e($previewWebsiteLogo) ?>" alt="Logo Header" class="nbh-logo-img w-full h-full rounded-[7px] object-contain">
                   </div>
                 </div>
-                <div id="nbh-preview-logo-fallback" class="<?= $previewWebsiteLogo !== '' ? 'hidden ' : '' ?>nbh-logo-wrap">
+                <div id="nbh-preview-logo-fallback" class="<?= $previewWebsiteLogo !== '' ? 'hidden ' : '' ?>nbh-logo-wrap !w-9 !h-9">
                   <div class="nbh-logo-inner bg-gradient-to-br from-[#0f2947] via-[#0e4a62] to-[#2e2469] text-sky-100">
-                    <i data-lucide="graduation-cap" class="nbh-logo-icon w-5 h-5"></i>
+                    <i data-lucide="graduation-cap" class="nbh-logo-icon w-4 h-4"></i>
                   </div>
                 </div>
                 <span class="nbh-brand-stack">
-                  <span id="nbh-preview-brand-name" class="nbh-brand-name text-[20px] sm:text-[22px] font-extrabold tracking-tight truncate whitespace-nowrap"><?= e($nbhPreviewAppName) ?></span>
+                  <span id="nbh-preview-brand-name" class="nbh-brand-name text-[20px] font-extrabold tracking-tight truncate whitespace-nowrap"><?= e($nbhPreviewAppName) ?></span>
                   <span aria-hidden="true" class="nbh-brand-underline"></span>
                 </span>
               </div>
@@ -1746,12 +1698,15 @@ $resolvedWebsiteLogo = $previewWebsiteLogo !== '' ? $previewWebsiteLogo : $previ
             </div>
           </div>
 
-          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-1">
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
             <!-- 1. Animasi Warna Nama -->
-            <div class="space-y-2.5">
-              <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                <span class="font-bold text-slate-900">Animasi Warna Nama</span>
-                <span id="nbh-text-anim-label" class="text-slate-500 font-medium"><?= e($navBrandTextAnimLabel) ?></span>
+            <div class="p-2.5 rounded-lg bg-white/90 border border-fuchsia-200/80 space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-1.5">
+                <div class="flex items-center gap-1.5">
+                  <i data-lucide="type" class="w-3.5 h-3.5 text-fuchsia-600 shrink-0"></i>
+                  <span class="text-[11px] font-bold text-slate-900">Animasi Warna Nama</span>
+                </div>
+                <span id="nbh-text-anim-label" class="px-1.5 py-0.5 rounded bg-fuchsia-50 border border-fuchsia-200 text-[10px] font-semibold text-fuchsia-800"><?= e($navBrandTextAnimLabel) ?></span>
               </div>
               <div class="flex flex-wrap items-center gap-1.5">
                 <?php foreach ($navBrandTextAnimOptions as $opt): $isSel = ($navBrandTextAnim === $opt['mode']); ?>
@@ -1760,32 +1715,32 @@ $resolvedWebsiteLogo = $previewWebsiteLogo !== '' ? $previewWebsiteLogo : $previ
                     data-nbh-text-opt="<?= e($opt['mode']) ?>"
                     data-nbh-text-label="<?= e($opt['label']) ?>"
                     onclick="setNavBrandTextAnim('<?= e($opt['mode']) ?>')"
-                    class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 <?= $isSel ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50' ?>"
+                    class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[10.5px] font-semibold cursor-pointer transition-transform hover:-translate-y-0.5 whitespace-nowrap shrink-0 <?= $isSel ? 'border-fuchsia-600 bg-fuchsia-50 text-fuchsia-950 ring-2 ring-fuchsia-500/25 shadow-2xs' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50' ?>"
                   >
-                    <span class="w-3.5 h-3.5 rounded-full border border-black/10 shrink-0" style="background-image: <?= e($opt['swatch']) ?>;"></span>
+                    <span class="w-3.5 h-3.5 rounded-full border border-slate-300/80 shrink-0" style="background-image: <?= e($opt['swatch']) ?>;"></span>
                     <span><?= e($opt['label']) ?></span>
                   </button>
                 <?php endforeach; ?>
               </div>
-              <div id="nbh-static-text-color-panel" class="<?= $navBrandTextAnim !== 'static' ? 'hidden ' : '' ?>pt-2.5 border-t border-slate-100 space-y-2">
-                <div class="flex items-center justify-between text-[11px]">
-                  <span class="font-semibold text-slate-700">Warna Teks Solid</span>
-                  <span id="nbh-text-color-label" class="font-mono text-slate-500"><?= $navBrandTextColor !== '' ? strtoupper(e($navBrandTextColor)) : 'Otomatis' ?></span>
+              <div id="nbh-static-text-color-panel" class="<?= $navBrandTextAnim !== 'static' ? 'hidden ' : '' ?>pt-1.5 border-t border-slate-100 space-y-1.5">
+                <div class="flex items-center justify-between text-[10px]">
+                  <span class="font-semibold text-slate-600">Pilih Warna Teks Solid:</span>
+                  <span id="nbh-text-color-label" class="font-mono text-fuchsia-800"><?= $navBrandTextColor !== '' ? strtoupper(e($navBrandTextColor)) : 'Otomatis' ?></span>
                 </div>
-                <div class="flex flex-wrap items-center gap-1.5">
+                <div class="flex flex-wrap items-center gap-1">
                   <?php foreach ($navBrandTextColorPresets as $preset): $isSel = ($navBrandTextColor === $preset['hex']); ?>
                     <button
                       type="button"
                       data-nbh-text-color-swatch="<?= e($preset['hex']) ?>"
                       onclick="setNavBrandTextColor('<?= e($preset['hex']) ?>')"
-                      class="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[10.5px] font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 <?= $isSel ? 'border-slate-900 bg-slate-100 text-slate-900' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50' ?>"
+                      class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-semibold cursor-pointer whitespace-nowrap shrink-0 <?= $isSel ? 'border-fuchsia-600 bg-fuchsia-50 text-fuchsia-950' : 'border-slate-200 bg-white text-slate-700' ?>"
                     >
                       <span class="w-2.5 h-2.5 rounded-sm border border-slate-300 shrink-0" style="background-color: <?= e($preset['hex'] !== '' ? $preset['hex'] : ($isNavBrandPreviewLight ? '#0f172a' : '#f8fafc')) ?>;"></span>
                       <span><?= e($preset['label']) ?></span>
                     </button>
                   <?php endforeach; ?>
-                  <label class="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border border-dashed border-slate-400 bg-white hover:bg-slate-50 text-[10.5px] font-semibold text-slate-700 cursor-pointer whitespace-nowrap shrink-0">
-                    <input id="nbh-text-color-picker" type="color" value="<?= e($navBrandTextColor !== '' ? $navBrandTextColor : ($isNavBrandPreviewLight ? '#0f172a' : '#ffffff')) ?>" oninput="setNavBrandTextColor(this.value)" class="w-3.5 h-3.5 rounded border-0 p-0 bg-transparent cursor-pointer">
+                  <label class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-dashed border-fuchsia-400 bg-white text-[10px] font-semibold text-fuchsia-700 cursor-pointer whitespace-nowrap shrink-0">
+                    <input id="nbh-text-color-picker" type="color" value="<?= e($navBrandTextColor !== '' ? $navBrandTextColor : ($isNavBrandPreviewLight ? '#0f172a' : '#ffffff')) ?>" oninput="setNavBrandTextColor(this.value)" class="w-3 h-3 rounded border-0 p-0 bg-transparent cursor-pointer">
                     <span>Kustom</span>
                   </label>
                 </div>
@@ -1793,24 +1748,27 @@ $resolvedWebsiteLogo = $previewWebsiteLogo !== '' ? $previewWebsiteLogo : $previ
             </div>
 
             <!-- 2. Animasi Ikon Gerak Header -->
-            <div class="space-y-2.5 lg:border-l lg:border-slate-100 lg:pl-4">
-              <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                <span class="font-bold text-slate-900">Animasi Ikon Gerak Header</span>
-                <span id="nbh-icon-anim-label" class="text-slate-500 font-medium"><?= e($navBrandIconAnimLabel) ?></span>
+            <div class="p-2.5 rounded-lg bg-white/90 border border-amber-200/80 space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-1.5">
+                <div class="flex items-center gap-1.5">
+                  <i data-lucide="graduation-cap" class="w-3.5 h-3.5 text-amber-600 shrink-0"></i>
+                  <span class="text-[11px] font-bold text-slate-900">Animasi Ikon Gerak Header</span>
+                </div>
+                <span id="nbh-icon-anim-label" class="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-[10px] font-semibold text-amber-800"><?= e($navBrandIconAnimLabel) ?></span>
               </div>
-              <div class="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+              <div class="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-5 gap-1">
                 <?php foreach ($navBrandIconAnimOptions as $opt): $isSel = ($navBrandIconAnim === $opt['mode']); ?>
                   <button
                     type="button"
                     data-nbh-icon-opt="<?= e($opt['mode']) ?>"
                     data-nbh-icon-label="<?= e($opt['label']) ?>"
                     onclick="setNavBrandIconAnim('<?= e($opt['mode']) ?>')"
-                    class="flex flex-col items-center justify-center gap-1 px-1.5 py-2 rounded-lg border text-center cursor-pointer transition-colors <?= $isSel ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50' ?>"
+                    class="flex flex-col items-center justify-center gap-1 px-1 py-1.5 rounded-lg border text-center cursor-pointer transition-colors <?= $isSel ? 'border-amber-500 bg-amber-50 text-amber-950 ring-2 ring-amber-400/25 shadow-2xs' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50' ?>"
                   >
-                    <span class="nbh-icon-preview-box w-6 h-6 rounded-md flex items-center justify-center <?= $isSel ? 'bg-white/15 text-sky-200' : 'bg-slate-100 text-slate-700' ?>">
-                      <i data-lucide="graduation-cap" class="w-3.5 h-3.5 <?= e($opt['animClass']) ?>"></i>
+                    <span class="nbh-icon-preview-box w-5 h-5 rounded-md flex items-center justify-center <?= $isSel ? 'bg-gradient-to-br from-[#0f2947] to-[#0e4a62] text-sky-200' : 'bg-slate-100 text-indigo-600' ?>">
+                      <i data-lucide="graduation-cap" class="w-3 h-3 <?= e($opt['animClass']) ?>"></i>
                     </span>
-                    <span class="text-[10px] font-semibold leading-tight whitespace-nowrap"><?= e($opt['label']) ?></span>
+                    <span class="text-[9.5px] font-semibold leading-tight whitespace-nowrap"><?= e($opt['label']) ?></span>
                   </button>
                 <?php endforeach; ?>
               </div>
@@ -1818,14 +1776,14 @@ $resolvedWebsiteLogo = $previewWebsiteLogo !== '' ? $previewWebsiteLogo : $previ
           </div>
 
           <!-- 3. Layar Warna & Animasi Latar Header -->
-          <div class="pt-3 border-t border-slate-100 space-y-2.5">
-            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-              <div class="flex flex-wrap items-center gap-2">
-                <span class="font-bold text-slate-900">Layar Warna &amp; Animasi Latar Header</span>
-                <span aria-hidden="true" class="text-slate-300">·</span>
-                <span id="nbh-screen-color-label" class="font-mono text-slate-500"><?= $navBrandScreenColor !== '' ? strtoupper(e($navBrandScreenColor)) : 'Default' ?></span>
+          <div class="p-2.5 rounded-lg bg-white/90 border border-sky-200/80 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-1.5">
+              <div class="flex items-center gap-1.5">
+                <i data-lucide="palette" class="w-3.5 h-3.5 text-sky-600 shrink-0"></i>
+                <span class="text-[11px] font-bold text-slate-900">Layar Warna &amp; Animasi Latar Header</span>
+                <span id="nbh-screen-color-label" class="px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 text-[10px] font-mono font-semibold text-sky-900"><?= $navBrandScreenColor !== '' ? strtoupper(e($navBrandScreenColor)) : 'Default' ?></span>
               </div>
-              <button type="button" id="nbh-screen-color-reset-btn" onclick="setNavBrandScreenColor('')" class="<?= $navBrandScreenColor === '' ? 'hidden ' : '' ?>text-[11px] font-semibold text-slate-600 hover:text-slate-900 cursor-pointer">
+              <button type="button" id="nbh-screen-color-reset-btn" onclick="setNavBrandScreenColor('')" class="<?= $navBrandScreenColor === '' ? 'hidden ' : '' ?>text-[10.5px] font-semibold text-sky-700 hover:text-sky-800 cursor-pointer">
                 Pakai Default
               </button>
             </div>
@@ -1835,26 +1793,26 @@ $resolvedWebsiteLogo = $previewWebsiteLogo !== '' ? $previewWebsiteLogo : $previ
                   type="button"
                   data-nbh-screen-color-swatch="<?= e($preset['hex']) ?>"
                   onclick="setNavBrandScreenColor('<?= e($preset['hex']) ?>')"
-                  class="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[10.5px] font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 <?= $isSel ? 'border-slate-900 bg-slate-100 text-slate-900' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50' ?>"
+                  class="inline-flex items-center gap-1 px-1.5 py-1 rounded-md border text-[10px] font-semibold cursor-pointer whitespace-nowrap shrink-0 <?= $isSel ? 'border-sky-600 bg-sky-50 text-sky-950 ring-2 ring-sky-500/20 shadow-2xs' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50' ?>"
                 >
                   <span class="w-3.5 h-3 rounded-sm border border-slate-300/80 shrink-0" style="<?= $preset['hex'] !== '' ? 'background-color: ' . e($preset['hex']) . ';' : 'background-image: linear-gradient(125deg, #091326 0%, #0f2c4c 45%, #241b52 100%);' ?>"></span>
                   <span><?= e($preset['label']) ?></span>
                 </button>
               <?php endforeach; ?>
-              <label class="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border border-dashed border-slate-400 bg-white hover:bg-slate-50 text-[10.5px] font-semibold text-slate-700 cursor-pointer whitespace-nowrap shrink-0">
+              <label class="inline-flex items-center gap-1 px-1.5 py-1 rounded-md border border-dashed border-sky-500 bg-white hover:bg-sky-50 text-[10px] font-semibold text-sky-800 cursor-pointer whitespace-nowrap shrink-0">
                 <input id="nbh-screen-color-picker" type="color" value="<?= e($navBrandScreenColor !== '' ? $navBrandScreenColor : '#0f2c4c') ?>" oninput="setNavBrandScreenColor(this.value)" class="w-3.5 h-3.5 rounded border-0 p-0 bg-transparent cursor-pointer">
                 <span>Kustom</span>
               </label>
             </div>
-            <div class="pt-2 flex flex-wrap items-center gap-1.5">
-              <span class="text-[11px] font-semibold text-slate-600 mr-1">Animasi Layar:</span>
+            <div class="pt-1.5 border-t border-slate-100 flex flex-wrap items-center gap-1.5">
+              <span class="text-[10px] font-bold text-slate-600 mr-1">Animasi Layar:</span>
               <?php foreach ($navBrandScreenAnimOptions as $opt): $isSel = ($navBrandScreenAnim === $opt['mode']); ?>
                 <button
                   type="button"
                   data-nbh-screen-anim-opt="<?= e($opt['mode']) ?>"
                   title="<?= e($opt['desc']) ?>"
                   onclick="setNavBrandScreenAnim('<?= e($opt['mode']) ?>')"
-                  class="px-2.5 py-1 rounded-md border text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 <?= $isSel ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50' ?>"
+                  class="px-2 py-1 rounded-md border text-[10px] font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 <?= $isSel ? 'border-indigo-600 bg-indigo-600 text-white shadow-2xs' : 'border-slate-200 bg-white text-slate-700 hover:bg-indigo-50' ?>"
                 >
                   <?= e($opt['label']) ?>
                 </button>
@@ -1864,7 +1822,7 @@ $resolvedWebsiteLogo = $previewWebsiteLogo !== '' ? $previewWebsiteLogo : $previ
         </div>
 
         <!-- Layar Blok Warna Saat Menu Dipilih & Berhenti (ditempatkan untuk Gambar Latar Menu Navigasi) -->
-        <div id="nbc-bg-screen" data-nfc-screen="<?= e($navWhiteScreenAnim) ?>" class="nfc-screen rounded-xl p-3 space-y-2.5">
+        <div id="nbc-bg-screen" data-nfc-screen="<?= e($navWhiteScreenAnim) ?>" class="nfc-screen rounded-xl p-3 space-y-2">
           <span class="nfc-grid" aria-hidden="true"></span>
           <span class="nfc-orb nfc-orb-a" aria-hidden="true"></span>
           <span class="nfc-orb nfc-orb-b" aria-hidden="true"></span>
@@ -1874,7 +1832,7 @@ $resolvedWebsiteLogo = $previewWebsiteLogo !== '' ? $previewWebsiteLogo : $previ
             <div class="flex items-center gap-1.5 min-w-0">
               <i data-lucide="palette" class="w-3.5 h-3.5 text-cyan-700 shrink-0"></i>
               <span class="text-[11px] font-bold text-slate-900">Layar Blok Warna Saat Menu Dipilih &amp; Berhenti</span>
-              <span id="nbg-active-bg-badge" class="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10px] font-mono font-semibold text-slate-800">
+              <span id="nbg-active-bg-badge" class="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-mono font-semibold text-slate-700">
                 <?php
                 if ($navActiveBgColor === '') {
                     echo 'Default';
@@ -1891,16 +1849,6 @@ $resolvedWebsiteLogo = $previewWebsiteLogo !== '' ? $previewWebsiteLogo : $previ
             <button type="button" id="nbg-active-bg-reset-btn" onclick="setNavActiveBgColor('')" class="<?= $navActiveBgColor === '' ? 'hidden ' : '' ?>text-[11px] font-semibold text-cyan-700 hover:text-cyan-800 cursor-pointer whitespace-nowrap shrink-0">Reset</button>
           </div>
 
-          <div id="nbc-preview-stage"<?= $nfcStageAttrs ?> class="relative z-10 rounded-lg bg-white/90 border border-slate-200 px-2.5 py-2 flex items-center justify-between gap-2">
-            <div id="nbc-live-preview-row" class="nav-item nav-item-active relative overflow-hidden flex items-center gap-2 min-w-0 rounded-md px-2.5 py-1 border border-slate-200/60">
-              <span class="nav-icon-chip w-5 h-5 rounded flex items-center justify-center shrink-0">
-                <i data-lucide="layout-dashboard" class="w-3 h-3"></i>
-              </span>
-              <span data-nav-label="1" class="truncate text-xs font-bold tracking-tight">Blok Menu Aktif &amp; Berhenti</span>
-            </div>
-            <span class="text-[10px] font-medium text-slate-500 shrink-0 whitespace-nowrap">Pratinjau di layar putih</span>
-          </div>
-
           <input id="nbg-active-bg" type="hidden" value="<?= e($navActiveBgColor) ?>">
           <div class="relative z-10 flex flex-wrap items-center gap-1">
             <?php foreach ($activeBgSolidPresets as $preset): $isSel = ($navActiveBgColor === $preset['value']); ?>
@@ -1909,7 +1857,7 @@ $resolvedWebsiteLogo = $previewWebsiteLogo !== '' ? $previewWebsiteLogo : $previ
                 data-nbg-active-bg-swatch="<?= e($preset['value']) ?>"
                 onclick="setNavActiveBgColor('<?= e($preset['value']) ?>')"
                 title="<?= e($preset['label']) ?>"
-                class="inline-flex items-center gap-1 px-1.5 py-1 rounded-md border text-[10px] font-semibold cursor-pointer transition-colors whitespace-nowrap <?= $isSel ? 'border-cyan-600 bg-white text-cyan-950 ring-2 ring-cyan-500/25 shadow-2xs' : 'border-slate-200/90 bg-white text-slate-700 hover:bg-slate-50' ?>"
+                class="inline-flex items-center gap-1 px-1.5 py-1 rounded-md border text-[10px] font-semibold cursor-pointer transition-transform hover:-translate-y-0.5 whitespace-nowrap <?= $isSel ? 'border-cyan-600 bg-white text-cyan-950 ring-2 ring-cyan-500/25 shadow-2xs' : 'border-slate-200/90 bg-white text-slate-700 hover:bg-slate-50' ?>"
               >
                 <span class="w-3.5 h-3 rounded-sm border border-slate-300/80 shrink-0" style="<?= $preset['value'] !== '' ? 'background-color: ' . e($preset['value']) . ';' : 'background-image: linear-gradient(120deg, #4f46e5 0%, #0ea5e9 100%);' ?>"></span>
                 <span><?= e($preset['label']) ?></span>
@@ -1952,13 +1900,16 @@ $resolvedWebsiteLogo = $previewWebsiteLogo !== '' ? $previewWebsiteLogo : $previ
                 </button>
               </div>
             </div>
-            <div id="nbg-thumb-screen" data-nfc-screen="<?= e($navWhiteScreenAnim) ?>" class="nfc-screen relative h-28 rounded-lg border border-slate-200 overflow-hidden flex items-center justify-center">
-              <span class="nfc-grid" aria-hidden="true"></span>
-              <span class="nfc-orb nfc-orb-a" aria-hidden="true"></span>
-              <span class="nfc-orb nfc-orb-b" aria-hidden="true"></span>
-              <span class="nfc-sheen" aria-hidden="true"></span>
-              <img id="nbg-thumb-img" src="<?= e($navPreviewBg) ?>" alt="Gambar latar menu navigasi" class="<?= $navPreviewBg === '' ? 'hidden ' : '' ?>relative z-10 w-full h-full object-cover" style="opacity: <?= e((string)$navPreviewImageAlpha) ?>;">
-              <span id="nbg-thumb-empty" class="<?= $navPreviewBg !== '' ? 'hidden ' : '' ?>relative z-10 text-[11px] text-slate-600 font-medium px-3 text-center">Latar animasi putih default (opsional: pilih atau unggah gambar)</span>
+            <div id="nbg-thumb-screen" class="relative h-28 rounded-lg border border-slate-200 bg-white overflow-hidden flex items-center justify-center">
+              <div id="nbg-thumb-anim" data-nfc-screen="<?= e($navWhiteScreenAnim) ?>" class="<?= $navBgColor !== '' ? 'hidden ' : '' ?>nfc-screen border-0 rounded-none shadow-none absolute inset-0 w-full h-full pointer-events-none" style="opacity: <?= e((string)$navPreviewAnimAlpha) ?>;">
+                <span class="nfc-grid" aria-hidden="true"></span>
+                <span class="nfc-orb nfc-orb-a" aria-hidden="true"></span>
+                <span class="nfc-orb nfc-orb-b" aria-hidden="true"></span>
+                <span class="nfc-sheen" aria-hidden="true"></span>
+              </div>
+              <div id="nbg-thumb-color" class="<?= $navBgColor === '' ? 'hidden ' : '' ?>absolute inset-0 w-full h-full pointer-events-none" style="background-color: <?= e($navBgColor) ?>; opacity: <?= e((string)$navPreviewImageAlpha) ?>;"></div>
+              <img id="nbg-thumb-img" src="<?= e($navPreviewBg) ?>" alt="Gambar latar menu navigasi" class="<?= $navPreviewBg === '' ? 'hidden ' : '' ?>absolute inset-0 z-10 w-full h-full object-cover pointer-events-none" style="opacity: <?= e((string)$navPreviewImageAlpha) ?>;">
+              <span id="nbg-thumb-empty" class="<?= $navPreviewBg !== '' ? 'hidden ' : '' ?>relative z-20 text-[11px] font-medium px-3 text-center <?= $isNavPreviewDark ? 'text-white' : 'text-slate-700' ?>"><?= $navBgColor !== '' ? 'Warna ' . strtoupper(e($navBgColor)) . ' · ' . $navBgOpacity . '% Transparan' : 'Latar animasi putih default (opsional: pilih atau unggah gambar)' ?></span>
             </div>
 
             <input id="nbg-white-anim" type="hidden" value="<?= e($navWhiteScreenAnim) ?>">
@@ -2007,7 +1958,6 @@ $resolvedWebsiteLogo = $previewWebsiteLogo !== '' ? $previewWebsiteLogo : $previ
             </div>
             <?php
             $nbgPrevStyleParts = [];
-            if ($navBgColor !== '') $nbgPrevStyleParts[] = 'background-color: ' . e($navBgColor) . '; background-image: none;';
             if ($navIconColor !== '') $nbgPrevStyleParts[] = '--nav-icon-color: ' . e($navIconColor) . ';';
             if ($navHoverColor !== '') $nbgPrevStyleParts[] = '--nav-hover-color: ' . e($navHoverColor) . ';';
             if ($navActiveFontMode === 'solid') $nbgPrevStyleParts[] = '--nav-active-font-color: ' . e($navActiveFontColor) . ';';
@@ -2015,15 +1965,16 @@ $resolvedWebsiteLogo = $previewWebsiteLogo !== '' ? $previewWebsiteLogo : $previ
             $nbgPrevStyle = implode(' ', $nbgPrevStyleParts);
             ?>
             <div class="h-72 sm:h-80 rounded-xl bg-[#f8fafc] overflow-hidden border border-teal-200 p-3 flex items-center justify-center shadow-inner">
-              <div id="nbg-live-screen"<?= $navIconColor !== '' ? ' data-nav-icon-color="1"' : '' ?><?= $navHoverColor !== '' ? ' data-nav-hover-color="1"' : '' ?> data-nav-icon-anim="<?= e($appIconAnim) ?>"<?= $navActiveFontMode !== '' ? ' data-nav-active-font="' . e($navActiveFontMode) . '"' : '' ?><?= $navActiveBgMode !== '' ? ' data-nav-active-bg="' . e($navActiveBgMode) . '"' : '' ?><?= $navActiveBgDarkAttr !== '' ? ' data-nav-active-bg-dark="' . e($navActiveBgDarkAttr) . '"' : '' ?><?= $isNavPreviewDark ? ' data-nav-dark="1"' : '' ?><?= $nbgPrevStyle !== '' ? ' style="' . $nbgPrevStyle . '"' : '' ?> class="nav-preview-screen relative w-full max-w-sm sm:max-w-md rounded-xl <?= $navBgColor === '' ? 'bg-white ' : '' ?>border border-indigo-100 overflow-hidden p-3 flex flex-col gap-2 shadow-sm">
-                <div id="nbg-live-white-anim" data-nfc-screen="<?= e($navWhiteScreenAnim) ?>" class="<?= $navBgColor !== '' ? 'hidden ' : '' ?>nfc-screen border-0 rounded-none shadow-none absolute inset-0 w-full h-full pointer-events-none">
+              <div id="nbg-live-screen"<?= $navIconColor !== '' ? ' data-nav-icon-color="1"' : '' ?><?= $navHoverColor !== '' ? ' data-nav-hover-color="1"' : '' ?> data-nav-icon-anim="<?= e($appIconAnim) ?>"<?= $navActiveFontMode !== '' ? ' data-nav-active-font="' . e($navActiveFontMode) . '"' : '' ?><?= $navActiveBgMode !== '' ? ' data-nav-active-bg="' . e($navActiveBgMode) . '"' : '' ?><?= $navActiveBgDarkAttr !== '' ? ' data-nav-active-bg-dark="' . e($navActiveBgDarkAttr) . '"' : '' ?><?= $isNavPreviewDark ? ' data-nav-dark="1"' : '' ?><?= $nbgPrevStyle !== '' ? ' style="' . $nbgPrevStyle . '"' : '' ?> class="nav-preview-screen relative w-full max-w-sm sm:max-w-md rounded-xl bg-white border border-indigo-100 overflow-hidden p-3 flex flex-col gap-2 shadow-sm">
+                <div id="nbg-live-white-anim" data-nfc-screen="<?= e($navWhiteScreenAnim) ?>" class="<?= $navBgColor !== '' ? 'hidden ' : '' ?>nfc-screen border-0 rounded-none shadow-none absolute inset-0 w-full h-full pointer-events-none" style="opacity: <?= e((string)$navPreviewAnimAlpha) ?>;">
                   <span class="nfc-grid" aria-hidden="true"></span>
                   <span class="nfc-orb nfc-orb-a" aria-hidden="true"></span>
                   <span class="nfc-orb nfc-orb-b" aria-hidden="true"></span>
                   <span class="nfc-sheen" aria-hidden="true"></span>
                 </div>
-                <img id="nbg-live-img" src="<?= e($navPreviewBg) ?>" alt="Pratinjau menu navigasi" class="<?= $navPreviewBg === '' ? 'hidden ' : '' ?>absolute inset-0 w-full h-full object-cover pointer-events-none" style="opacity: <?= e((string)$navPreviewImageAlpha) ?>;">
-                <div id="nbg-live-bg-icons" class="<?= $appIconAnim === 'none' ? 'hidden ' : '' ?>absolute inset-0 pointer-events-none overflow-hidden opacity-[0.16]">
+                <div id="nbg-live-color" class="<?= $navBgColor === '' ? 'hidden ' : '' ?>absolute inset-0 w-full h-full pointer-events-none" style="background-color: <?= e($navBgColor) ?>; opacity: <?= e((string)$navPreviewImageAlpha) ?>;"></div>
+                <img id="nbg-live-img" src="<?= e($navPreviewBg) ?>" alt="Pratinjau menu navigasi" class="<?= $navPreviewBg === '' ? 'hidden ' : '' ?>absolute inset-0 z-[1] w-full h-full object-cover pointer-events-none" style="opacity: <?= e((string)$navPreviewImageAlpha) ?>;">
+                <div id="nbg-live-bg-icons" class="<?= $appIconAnim === 'none' ? 'hidden ' : '' ?>absolute inset-0 z-[2] pointer-events-none overflow-hidden opacity-[0.16]">
                   <i data-lucide="graduation-cap" class="nbg-live-anim-icon absolute bottom-3 right-3 w-8 h-8 text-indigo-500 <?= e($appIconAnimClass) ?>"></i>
                   <i data-lucide="award" class="nbg-live-anim-icon absolute top-16 right-3 w-6 h-6 text-emerald-500 <?= e($appIconAnimClass) ?> app-bg-icon-float-delay-2"></i>
                 </div>
@@ -2799,7 +2750,7 @@ function setAppBgColor(hex) {
     btn.classList.toggle('ring-indigo-500/25', active);
     btn.classList.toggle('shadow-2xs', active);
     btn.classList.toggle('border-slate-200/90', !active);
-    btn.classList.toggle('bg-white/80', !active);
+    btn.classList.toggle('bg-white', true);
     btn.classList.toggle('text-slate-700', !active);
   });
   updateAppBgPreview();
@@ -2810,7 +2761,8 @@ function syncAppBgOpacity(val) {
   document.getElementById('abg-opacity').value = clamped;
   document.getElementById('abg-opacity-num').value = clamped;
   document.getElementById('abg-clarity-val').textContent = (100 - clamped) + '%';
-  document.getElementById('abg-preview-pct').textContent = clamped;
+  const pctEl = document.getElementById('abg-thumb-pct');
+  if (pctEl) pctEl.textContent = clamped + '% Transparan · ' + (100 - clamped) + '% Jelas';
   updateAppBgPreview();
 }
 
@@ -2980,7 +2932,7 @@ function setNavWhiteScreenAnim(mode) {
   const lbl = document.getElementById('nbg-white-anim-label');
   if (input) input.value = clean;
   if (lbl) lbl.textContent = WHITE_SCREEN_LABELS[clean] || 'Aurora Putih';
-  ['nbg-thumb-screen', 'nbg-live-white-anim', 'nfc-font-screen', 'nbc-bg-screen'].forEach((id) => {
+  ['nbg-thumb-anim', 'nbg-live-white-anim', 'nfc-font-screen', 'nbc-bg-screen'].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.setAttribute('data-nfc-screen', clean);
   });
@@ -3008,7 +2960,7 @@ function setAppWhiteScreenAnim(mode) {
   const lbl = document.getElementById('abg-white-anim-label');
   if (input) input.value = clean;
   if (lbl) lbl.textContent = WHITE_SCREEN_LABELS[clean] || 'Aurora Putih';
-  ['abg-thumb-screen', 'abg-live-anim'].forEach((id) => {
+  ['abg-thumb-anim', 'abg-live-anim'].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.setAttribute('data-nfc-screen', clean);
   });
@@ -3083,10 +3035,10 @@ function setNavActiveFontColor(val) {
   if (picker && clean && !isGrad) picker.value = clean;
   document.querySelectorAll('[data-nbg-font-swatch]').forEach((btn) => {
     const active = btn.getAttribute('data-nbg-font-swatch') === clean;
-    btn.classList.toggle('border-indigo-600', active);
-    btn.classList.toggle('text-indigo-950', active);
+    btn.classList.toggle('border-violet-600', active);
+    btn.classList.toggle('text-violet-950', active);
     btn.classList.toggle('ring-2', active);
-    btn.classList.toggle('ring-indigo-500/25', active);
+    btn.classList.toggle('ring-violet-500/25', active);
     btn.classList.toggle('shadow-2xs', active);
     btn.classList.toggle('border-slate-200/90', !active);
     btn.classList.toggle('text-slate-700', !active);
@@ -3150,56 +3102,48 @@ function updateAppBgPreview() {
   const bgColor = sanitizeAdminHex(document.getElementById('abg-color')?.value || '');
   const whiteAnim = sanitizeWhiteScreenAnim(document.getElementById('abg-white-anim')?.value || 'aurora');
   const clamped = Math.max(1, Math.min(100, Math.round(Number(document.getElementById('abg-opacity').value) || 80)));
-  const bgAlpha = ((100 - clamped) / 100).toFixed(2);
-  const animAlpha = bgUrl ? '1' : Math.max(0.28, (100 - clamped) / 100).toFixed(2);
+  const alphaNum = (100 - clamped) / 100;
+  const bgAlpha = alphaNum.toFixed(2);
+  const animAlpha = bgColor ? bgAlpha : (bgUrl ? '1' : Math.max(0.28, alphaNum).toFixed(2));
 
-  const thumbScreen = document.getElementById('abg-thumb-screen');
+  const thumbAnim = document.getElementById('abg-thumb-anim');
   const thumbImg = document.getElementById('abg-thumb-img');
   const thumbEmpty = document.getElementById('abg-thumb-empty');
-  const liveScreen = document.getElementById('abg-live-screen');
-  const liveAnim = document.getElementById('abg-live-anim');
-  const liveImg = document.getElementById('abg-live-img');
+  const thumbPct = document.getElementById('abg-thumb-pct');
   const clearBtn = document.getElementById('abg-clear-btn');
 
-  if (thumbScreen) {
-    thumbScreen.setAttribute('data-nfc-screen', whiteAnim);
+  if (thumbAnim) {
+    thumbAnim.setAttribute('data-nfc-screen', whiteAnim);
+    thumbAnim.style.opacity = animAlpha;
     if (bgColor) {
-      thumbScreen.setAttribute('data-abg-tinted', '1');
-      thumbScreen.style.setProperty('--abg-tint-color', bgColor);
+      thumbAnim.setAttribute('data-abg-tinted', '1');
+      thumbAnim.style.setProperty('--abg-tint-color', bgColor);
     } else {
-      thumbScreen.removeAttribute('data-abg-tinted');
-      thumbScreen.style.removeProperty('--abg-tint-color');
+      thumbAnim.removeAttribute('data-abg-tinted');
+      thumbAnim.style.removeProperty('--abg-tint-color');
     }
   }
-  if (liveScreen) {
-    liveScreen.style.backgroundColor = bgColor || '';
-  }
-  if (liveAnim) {
-    liveAnim.setAttribute('data-nfc-screen', whiteAnim);
-    liveAnim.style.opacity = animAlpha;
-    if (bgColor) {
-      liveAnim.setAttribute('data-abg-tinted', '1');
-      liveAnim.style.setProperty('--abg-tint-color', bgColor);
-    } else {
-      liveAnim.removeAttribute('data-abg-tinted');
-      liveAnim.style.removeProperty('--abg-tint-color');
-    }
+  if (thumbPct) {
+    thumbPct.textContent = clamped + '% Transparan · ' + (100 - clamped) + '% Jelas';
   }
 
   if (bgUrl) {
-    thumbImg.src = bgUrl;
-    thumbImg.style.opacity = bgAlpha;
-    thumbImg.classList.remove('hidden');
-    thumbEmpty.classList.add('hidden');
-    liveImg.src = bgUrl;
-    liveImg.style.opacity = bgAlpha;
-    liveImg.classList.remove('hidden');
-    clearBtn.classList.remove('hidden');
+    if (thumbImg) {
+      thumbImg.src = bgUrl;
+      thumbImg.style.opacity = bgAlpha;
+      thumbImg.classList.remove('hidden');
+    }
+    if (thumbEmpty) thumbEmpty.classList.add('hidden');
+    if (clearBtn) clearBtn.classList.remove('hidden');
   } else {
-    thumbImg.classList.add('hidden');
-    thumbEmpty.classList.remove('hidden');
-    liveImg.classList.add('hidden');
-    clearBtn.classList.add('hidden');
+    if (thumbImg) thumbImg.classList.add('hidden');
+    if (thumbEmpty) {
+      thumbEmpty.textContent = bgColor
+        ? 'Warna ' + bgColor.toUpperCase() + ' · ' + clamped + '% Transparan'
+        : 'Latar animasi sejuk default (opsional: pilih atau unggah gambar)';
+      thumbEmpty.classList.remove('hidden');
+    }
+    if (clearBtn) clearBtn.classList.add('hidden');
   }
 }
 
@@ -3209,13 +3153,14 @@ function applySavedAppBgToShell(savedUrl, savedOpacity, savedColor, savedAnim) {
   const globalImg = document.getElementById('sksd-app-bg-img');
   if (!globalImg || !globalAnim) return;
   const clamped = Math.max(1, Math.min(100, Math.round(Number(savedOpacity) || 80)));
-  const alpha = ((100 - clamped) / 100).toFixed(2);
+  const alphaNum = (100 - clamped) / 100;
+  const alpha = alphaNum.toFixed(2);
   const cleanUrl = normalizeClientMediaUrl(savedUrl || '');
-  const animAlpha = cleanUrl ? '1' : Math.max(0.28, (100 - clamped) / 100).toFixed(2);
   const cleanColor = sanitizeAdminHex(savedColor || '');
+  const animAlpha = cleanColor ? alpha : (cleanUrl ? '1' : Math.max(0.28, alphaNum).toFixed(2));
   const cleanAnim = sanitizeWhiteScreenAnim(savedAnim || document.getElementById('abg-white-anim')?.value || 'aurora');
   if (globalLayer) {
-    globalLayer.style.backgroundColor = cleanColor || '';
+    globalLayer.style.backgroundColor = '';
   }
   globalAnim.setAttribute('data-nfc-screen', cleanAnim);
   globalAnim.style.opacity = animAlpha;
@@ -3404,32 +3349,49 @@ function updateNavBgPreview() {
   const iconAnim = sanitizeAppIconAnim(document.getElementById('nbg-icon-anim')?.value || 'float');
   const activeFont = sanitizeActiveFontColor(document.getElementById('nbg-font-color')?.value || '');
   const activeBg = sanitizeActiveBgColor(document.getElementById('nbg-active-bg')?.value || '');
-  const isDark = isDarkAdminHex(bgColor);
+  const whiteAnim = sanitizeWhiteScreenAnim(document.getElementById('nbg-white-anim')?.value || 'aurora');
   const clamped = Math.max(1, Math.min(100, Math.round(Number(document.getElementById('nbg-opacity').value) || 80)));
-  const bgAlpha = ((100 - clamped) / 100).toFixed(2);
+  const alphaNum = (100 - clamped) / 100;
+  const bgAlpha = alphaNum.toFixed(2);
+  const animAlpha = bgUrl ? '1' : Math.max(0.25, alphaNum).toFixed(2);
+  const isDark = isDarkAdminHex(bgColor) && alphaNum >= 0.45;
 
+  const thumbAnim = document.getElementById('nbg-thumb-anim');
+  const thumbColor = document.getElementById('nbg-thumb-color');
   const thumbImg = document.getElementById('nbg-thumb-img');
   const thumbEmpty = document.getElementById('nbg-thumb-empty');
   const liveScreen = document.getElementById('nbg-live-screen');
   const liveWhiteAnimEl = document.getElementById('nbg-live-white-anim');
+  const liveColorEl = document.getElementById('nbg-live-color');
   const liveBrand = document.getElementById('nbg-live-brand');
   const liveImg = document.getElementById('nbg-live-img');
   const liveIconDot = document.getElementById('nbg-live-icon-dot');
   const liveHoverPill = document.getElementById('nbg-live-hover-pill');
   const clearBtn = document.getElementById('nbg-clear-btn');
 
+  if (thumbAnim) {
+    thumbAnim.setAttribute('data-nfc-screen', whiteAnim);
+    thumbAnim.style.opacity = animAlpha;
+    thumbAnim.classList.toggle('hidden', Boolean(bgColor));
+  }
+  if (thumbColor) {
+    thumbColor.style.backgroundColor = bgColor || '';
+    thumbColor.style.opacity = bgAlpha;
+    thumbColor.classList.toggle('hidden', !bgColor);
+  }
   if (liveScreen) {
-    if (bgColor) {
-      liveScreen.style.backgroundColor = bgColor;
-      liveScreen.style.backgroundImage = 'none';
-      liveScreen.classList.remove('bg-white');
-    } else {
-      liveScreen.style.backgroundColor = '';
-      liveScreen.style.backgroundImage = '';
-      liveScreen.classList.add('bg-white');
-    }
+    liveScreen.style.backgroundColor = '';
+    liveScreen.style.backgroundImage = '';
+    liveScreen.classList.add('bg-white');
     if (liveWhiteAnimEl) {
+      liveWhiteAnimEl.setAttribute('data-nfc-screen', whiteAnim);
+      liveWhiteAnimEl.style.opacity = animAlpha;
       liveWhiteAnimEl.classList.toggle('hidden', Boolean(bgColor));
+    }
+    if (liveColorEl) {
+      liveColorEl.style.backgroundColor = bgColor || '';
+      liveColorEl.style.opacity = bgAlpha;
+      liveColorEl.classList.toggle('hidden', !bgColor);
     }
     if (iconColor) {
       liveScreen.setAttribute('data-nav-icon-color', '1');
@@ -3481,26 +3443,37 @@ function updateNavBgPreview() {
   document.querySelectorAll('.nbg-live-row').forEach((row) => {
     row.classList.toggle('bg-white/10', isDark);
     row.classList.toggle('text-slate-100', isDark);
-    row.classList.toggle('bg-white/75', !isDark);
+    row.classList.toggle('bg-white/80', !isDark);
     row.classList.toggle('text-slate-700', !isDark);
   });
   if (liveIconDot) liveIconDot.style.backgroundColor = iconColor || '#6366f1';
   if (liveHoverPill) liveHoverPill.style.backgroundColor = hoverColor || '#14b8a6';
 
   if (bgUrl) {
-    thumbImg.src = bgUrl;
-    thumbImg.style.opacity = bgAlpha;
-    thumbImg.classList.remove('hidden');
-    thumbEmpty.classList.add('hidden');
-    liveImg.src = bgUrl;
-    liveImg.style.opacity = bgAlpha;
-    liveImg.classList.remove('hidden');
-    clearBtn.classList.remove('hidden');
+    if (thumbImg) {
+      thumbImg.src = bgUrl;
+      thumbImg.style.opacity = bgAlpha;
+      thumbImg.classList.remove('hidden');
+    }
+    if (thumbEmpty) thumbEmpty.classList.add('hidden');
+    if (liveImg) {
+      liveImg.src = bgUrl;
+      liveImg.style.opacity = bgAlpha;
+      liveImg.classList.remove('hidden');
+    }
+    if (clearBtn) clearBtn.classList.remove('hidden');
   } else {
-    thumbImg.classList.add('hidden');
-    thumbEmpty.classList.remove('hidden');
-    liveImg.classList.add('hidden');
-    clearBtn.classList.add('hidden');
+    if (thumbImg) thumbImg.classList.add('hidden');
+    if (thumbEmpty) {
+      thumbEmpty.textContent = bgColor
+        ? 'Warna ' + bgColor.toUpperCase() + ' · ' + clamped + '% Transparan'
+        : 'Latar animasi putih default (opsional: pilih atau unggah gambar)';
+      thumbEmpty.classList.toggle('text-white', isDark);
+      thumbEmpty.classList.toggle('text-slate-700', !isDark);
+      thumbEmpty.classList.remove('hidden');
+    }
+    if (liveImg) liveImg.classList.add('hidden');
+    if (clearBtn) clearBtn.classList.add('hidden');
   }
 }
 
@@ -3572,9 +3545,12 @@ function setNavBrandTextAnim(mode) {
   if (staticPanel) staticPanel.classList.toggle('hidden', clean !== 'static');
   document.querySelectorAll('[data-nbh-text-opt]').forEach((btn) => {
     const active = btn.getAttribute('data-nbh-text-opt') === clean;
-    btn.classList.toggle('border-slate-900', active);
-    btn.classList.toggle('bg-slate-900', active);
-    btn.classList.toggle('text-white', active);
+    btn.classList.toggle('border-fuchsia-600', active);
+    btn.classList.toggle('bg-fuchsia-50', active);
+    btn.classList.toggle('text-fuchsia-950', active);
+    btn.classList.toggle('ring-2', active);
+    btn.classList.toggle('ring-fuchsia-500/25', active);
+    btn.classList.toggle('shadow-2xs', active);
     btn.classList.toggle('border-slate-200', !active);
     btn.classList.toggle('bg-white', !active);
     btn.classList.toggle('text-slate-700', !active);
@@ -3594,9 +3570,9 @@ function setNavBrandTextColor(hex) {
   if (picker && clean) picker.value = clean;
   document.querySelectorAll('[data-nbh-text-color-swatch]').forEach((btn) => {
     const active = btn.getAttribute('data-nbh-text-color-swatch') === clean;
-    btn.classList.toggle('border-slate-900', active);
-    btn.classList.toggle('bg-slate-100', active);
-    btn.classList.toggle('text-slate-900', active);
+    btn.classList.toggle('border-fuchsia-600', active);
+    btn.classList.toggle('bg-fuchsia-50', active);
+    btn.classList.toggle('text-fuchsia-950', active);
     btn.classList.toggle('border-slate-200', !active);
     btn.classList.toggle('bg-white', !active);
     btn.classList.toggle('text-slate-700', !active);
@@ -3611,19 +3587,24 @@ function setNavBrandIconAnim(mode) {
   if (input) input.value = clean;
   document.querySelectorAll('[data-nbh-icon-opt]').forEach((btn) => {
     const active = btn.getAttribute('data-nbh-icon-opt') === clean;
-    btn.classList.toggle('border-slate-900', active);
-    btn.classList.toggle('bg-slate-900', active);
-    btn.classList.toggle('text-white', active);
+    btn.classList.toggle('border-amber-500', active);
+    btn.classList.toggle('bg-amber-50', active);
+    btn.classList.toggle('text-amber-950', active);
+    btn.classList.toggle('ring-2', active);
+    btn.classList.toggle('ring-amber-400/25', active);
+    btn.classList.toggle('shadow-2xs', active);
     btn.classList.toggle('border-slate-200', !active);
     btn.classList.toggle('bg-white', !active);
     btn.classList.toggle('text-slate-700', !active);
     btn.classList.toggle('hover:bg-slate-50', !active);
     const box = btn.querySelector('.nbh-icon-preview-box');
     if (box) {
-      box.classList.toggle('bg-white/15', active);
+      box.classList.toggle('bg-gradient-to-br', active);
+      box.classList.toggle('from-[#0f2947]', active);
+      box.classList.toggle('to-[#0e4a62]', active);
       box.classList.toggle('text-sky-200', active);
       box.classList.toggle('bg-slate-100', !active);
-      box.classList.toggle('text-slate-700', !active);
+      box.classList.toggle('text-indigo-600', !active);
     }
     if (active && lbl) lbl.textContent = btn.getAttribute('data-nbh-icon-label') || 'Bernapas';
   });
@@ -3642,12 +3623,16 @@ function setNavBrandScreenColor(hex) {
   if (picker && clean) picker.value = clean;
   document.querySelectorAll('[data-nbh-screen-color-swatch]').forEach((btn) => {
     const active = btn.getAttribute('data-nbh-screen-color-swatch') === clean;
-    btn.classList.toggle('border-slate-900', active);
-    btn.classList.toggle('bg-slate-100', active);
-    btn.classList.toggle('text-slate-900', active);
+    btn.classList.toggle('border-sky-600', active);
+    btn.classList.toggle('bg-sky-50', active);
+    btn.classList.toggle('text-sky-950', active);
+    btn.classList.toggle('ring-2', active);
+    btn.classList.toggle('ring-sky-500/20', active);
+    btn.classList.toggle('shadow-2xs', active);
     btn.classList.toggle('border-slate-200', !active);
     btn.classList.toggle('bg-white', !active);
     btn.classList.toggle('text-slate-700', !active);
+    btn.classList.toggle('hover:bg-slate-50', !active);
   });
   updateNavBrandPreview();
 }
@@ -3658,13 +3643,14 @@ function setNavBrandScreenAnim(mode) {
   if (input) input.value = clean;
   document.querySelectorAll('[data-nbh-screen-anim-opt]').forEach((btn) => {
     const active = btn.getAttribute('data-nbh-screen-anim-opt') === clean;
-    btn.classList.toggle('border-slate-900', active);
-    btn.classList.toggle('bg-slate-900', active);
+    btn.classList.toggle('border-indigo-600', active);
+    btn.classList.toggle('bg-indigo-600', active);
     btn.classList.toggle('text-white', active);
+    btn.classList.toggle('shadow-2xs', active);
     btn.classList.toggle('border-slate-200', !active);
     btn.classList.toggle('bg-white', !active);
     btn.classList.toggle('text-slate-700', !active);
-    btn.classList.toggle('hover:bg-slate-50', !active);
+    btn.classList.toggle('hover:bg-indigo-50', !active);
   });
   updateNavBrandPreview();
 }
@@ -3708,6 +3694,7 @@ function resetNavBrandSettings(showNotice) {
 function applySavedNavBgToShell(savedUrl, savedOpacity, savedColor, savedIconColor, savedHoverColor, savedIconAnim, savedActiveFont, savedActiveBg, savedWhiteAnim) {
   const sidebar = document.getElementById('app-sidebar');
   const sidebarAnim = document.getElementById('sksd-sidebar-bg-anim');
+  const sidebarColor = document.getElementById('sksd-sidebar-bg-color');
   const sidebarImg = document.getElementById('sksd-sidebar-bg-img');
   const sidebarIcons = document.getElementById('sksd-sidebar-bg-icons');
   const cleanBgColor = sanitizeAdminHex(savedColor || '');
@@ -3717,19 +3704,25 @@ function applySavedNavBgToShell(savedUrl, savedOpacity, savedColor, savedIconCol
   const cleanAnim = sanitizeAppIconAnim(savedIconAnim || 'float');
   const cleanFont = sanitizeActiveFontColor(savedActiveFont || '');
   const cleanActiveBg = sanitizeActiveBgColor(savedActiveBg || '');
+  const clamped = Math.max(1, Math.min(100, Math.round(Number(savedOpacity) || 80)));
+  const alphaNum = (100 - clamped) / 100;
+  const alpha = alphaNum.toFixed(2);
+  const cleanUrl = normalizeClientMediaUrl(savedUrl || '');
+  const animAlpha = cleanUrl ? '1' : Math.max(0.25, alphaNum).toFixed(2);
+  const isDark = isDarkAdminHex(cleanBgColor) && alphaNum >= 0.45;
   if (sidebar) {
-    if (cleanBgColor) {
-      sidebar.style.backgroundColor = cleanBgColor;
-      sidebar.style.backgroundImage = 'none';
-      sidebar.classList.remove('bg-white');
-    } else {
-      sidebar.style.backgroundColor = '';
-      sidebar.style.backgroundImage = '';
-      sidebar.classList.add('bg-white');
-    }
+    sidebar.style.backgroundColor = '';
+    sidebar.style.backgroundImage = '';
+    sidebar.classList.add('bg-white');
     if (sidebarAnim) {
       sidebarAnim.setAttribute('data-nfc-screen', cleanWhiteAnim);
+      sidebarAnim.style.opacity = animAlpha;
       sidebarAnim.classList.toggle('hidden', Boolean(cleanBgColor));
+    }
+    if (sidebarColor) {
+      sidebarColor.style.backgroundColor = cleanBgColor || '';
+      sidebarColor.style.opacity = alpha;
+      sidebarColor.classList.toggle('hidden', !cleanBgColor);
     }
     if (cleanIconColor) {
       sidebar.setAttribute('data-nav-icon-color', '1');
@@ -3769,7 +3762,7 @@ function applySavedNavBgToShell(savedUrl, savedOpacity, savedColor, savedIconCol
       sidebar.setAttribute('data-nav-active-bg-dark', isDarkAdminHex(cleanActiveBg) ? '1' : '0');
       sidebar.style.setProperty('--nav-active-bg-color', cleanActiveBg);
     }
-    if (isDarkAdminHex(cleanBgColor)) {
+    if (isDark) {
       sidebar.setAttribute('data-nav-dark', '1');
     } else {
       sidebar.removeAttribute('data-nav-dark');
@@ -3784,9 +3777,6 @@ function applySavedNavBgToShell(savedUrl, savedOpacity, savedColor, savedIconCol
     });
   }
   if (!sidebarImg) return;
-  const clamped = Math.max(1, Math.min(100, Math.round(Number(savedOpacity) || 80)));
-  const alpha = ((100 - clamped) / 100).toFixed(2);
-  const cleanUrl = normalizeClientMediaUrl(savedUrl || '');
   if (cleanUrl) {
     sidebarImg.src = cleanUrl;
     sidebarImg.style.opacity = alpha;

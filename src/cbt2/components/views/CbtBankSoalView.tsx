@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { formatDateMMDDYYYY } from '../../../utils/dateFormat.ts';
+import { formatDateDDMMYYYY } from '../../../utils/dateFormat.ts';
 import { ADMIN_DELETE_LOCK_TITLE, isCurrentActorAdmin } from '../../../utils/deleteGuard.ts';
 import {
   ArrowLeft,
@@ -130,7 +130,7 @@ function useLiveClock() {
       minute: '2-digit',
       second: '2-digit',
     }),
-    dateText: formatDateMMDDYYYY(now),
+    dateText: formatDateDDMMYYYY(now),
   };
 }
 

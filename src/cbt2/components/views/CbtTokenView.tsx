@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { formatDateMMDDYYYY } from '../../../utils/dateFormat.ts';
+import { formatDateDDMMYYYY } from '../../../utils/dateFormat.ts';
 import {
   Calendar,
   Check,
@@ -482,7 +482,7 @@ export const CbtTokenView: React.FC<CbtTokenViewProps> = ({ db, onRefresh }) => 
                           {item.nama_mapel}
                         </div>
                         <div className="text-[11px] text-slate-500 tabular-nums">
-                          {item.kode_jenis} · Bank {item.kode_bank} · {formatDateMMDDYYYY(item.tgl_mulai)}
+                          {item.kode_jenis} · Bank {item.kode_bank} · {formatDateDDMMYYYY(item.tgl_mulai)}
                         </div>
                       </div>
                       <div className="flex items-center gap-2.5 text-xs shrink-0">

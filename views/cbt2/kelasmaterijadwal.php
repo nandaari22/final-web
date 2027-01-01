@@ -331,7 +331,7 @@ $heroStatsHtml = '<div class="grid grid-cols-3 gap-2">'
             $dayStr = $ts !== false ? date('d', $ts) : '--';
             $monthNumStr = $ts !== false ? date('m', $ts) : '--';
             $yearStr = $ts !== false ? date('Y', $ts) : '----';
-            $tglDmyLabel = $ts !== false ? date('m-d-Y', $ts) : '—';
+            $tglDmyLabel = $ts !== false ? date('d-m-Y', $ts) : '—';
             $kelasNames = [];
             foreach ($grp['kelas_ids'] as $kid) {
                 $kelasNames[] = (string)($cbt2KelasMap[(string)$kid]['nama_kelas'] ?? (string)$kid);
@@ -359,7 +359,7 @@ $heroStatsHtml = '<div class="grid grid-cols-3 gap-2">'
               <div class="p-3 sm:p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div class="flex items-start gap-3 min-w-0">
                   <div class="w-16 h-14 px-1.5 rounded-xl bg-gradient-to-br <?= $isTugas ? 'from-violet-600 to-fuchsia-600' : 'from-teal-600 to-blue-600' ?> text-white flex flex-col items-center justify-center shrink-0 shadow-xs tabular-nums" title="<?= e($tglDmyLabel) ?>">
-                    <span class="text-sm font-extrabold leading-none"><?= e($monthNumStr . '-' . $dayStr) ?></span>
+                    <span class="text-sm font-extrabold leading-none"><?= e($dayStr . '-' . $monthNumStr) ?></span>
                     <span class="text-[11px] font-semibold mt-1 text-white/95 leading-none"><?= e($yearStr) ?></span>
                   </div>
                   <div class="min-w-0 space-y-1.5">

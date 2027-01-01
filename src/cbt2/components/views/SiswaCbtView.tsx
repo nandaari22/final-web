@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { formatDateMMDDYYYY } from '../../../utils/dateFormat.ts';
+import { formatDateDDMMYYYY } from '../../../utils/dateFormat.ts';
 import { createPortal } from 'react-dom';
 import {
   Clock,
@@ -2071,7 +2071,7 @@ export const SiswaCbtView: React.FC<SiswaCbtViewProps> = ({
   // --- DAFTAR UJIAN SISWA ---
   const myJadwal = getActiveStudentJadwal(db, siswa);
   const todayIso = getTodayLocalIso();
-  const nowDateLabel = formatDateMMDDYYYY(new Date());
+  const nowDateLabel = formatDateDDMMYYYY(new Date());
   const cardGradients = [
     'from-teal-500 via-emerald-500 to-cyan-500',
     'from-indigo-500 via-violet-500 to-purple-500',

@@ -1,4 +1,4 @@
-import { formatDateMMDDYYYY } from '../utils/dateFormat.ts';
+import { formatDateDDMMYYYY } from '../utils/dateFormat.ts';
 import {
   ArrowRight,
   BookOpenCheck,
@@ -308,7 +308,7 @@ export function LoginView({
     return `${h}:${m}:${s}`;
   }, [now]);
 
-  const formattedDate = useMemo(() => formatDateMMDDYYYY(now), [now]);
+  const formattedDate = useMemo(() => formatDateDDMMYYYY(now), [now]);
 
   const tzLabel = useMemo(() => getIndoTimeZoneShort(now), [now]);
 

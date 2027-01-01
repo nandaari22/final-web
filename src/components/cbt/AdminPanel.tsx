@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { DateInput } from '../DateInput.tsx';
-import { formatDateMMDDYYYY } from '../../utils/dateFormat.ts';
+import { formatDateDDMMYYYY } from '../../utils/dateFormat.ts';
 import {
   Home,
   Building2,
@@ -221,7 +221,7 @@ export const AdminPanel: React.FC<Props> = ({
     if (!m) return fallback;
     return `${String(Math.min(23, Math.max(0, Number(m[1])))).padStart(2, '0')}:${String(Math.min(59, Math.max(0, Number(m[2])))).padStart(2, '0')}:${String(Math.min(59, Math.max(0, Number(m[3] || 0)))).padStart(2, '0')}`;
   };
-  const formatDateId = (iso?: string | null) => formatDateMMDDYYYY(iso, '-');
+  const formatDateId = (iso?: string | null) => formatDateDDMMYYYY(iso, '-');
   const getUjianScheduleBadge = (u: CbtUjian): { label: string; cls: string; state: 'open' | 'upcoming' | 'ended' | 'inactive' } => {
     if (u.XStatusUjian !== '1') {
       return { label: 'Selesai / Nonaktif', cls: 'text-slate-500', state: 'inactive' };

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { formatDateMMDDYYYY, formatDateTimeMMDDYYYY } from '../../utils/dateFormat.ts';
+import { formatDateDDMMYYYY, formatDateTimeDDMMYYYY } from '../../utils/dateFormat.ts';
 import {
   Plus,
   Trash2,
@@ -1490,9 +1490,9 @@ export const AdminBankSoal: React.FC<Props> = ({
       return String(item.XNamaFile || 'Media Permainan').trim();
     };
 
-    const formatShortDate = (raw?: string): string => formatDateMMDDYYYY(raw, '-');
+    const formatShortDate = (raw?: string): string => formatDateDDMMYYYY(raw, '-');
 
-    const formatDateTime = (raw?: string): string => formatDateTimeMMDDYYYY(raw, '-');
+    const formatDateTime = (raw?: string): string => formatDateTimeDDMMYYYY(raw, '-');
 
     const flashFileNotice = (tone: 'success' | 'error', text: string) => {
       setFileNotice({ tone, text });

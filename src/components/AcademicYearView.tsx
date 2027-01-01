@@ -1,4 +1,4 @@
-import { formatDateMMDDYYYY } from '../utils/dateFormat.ts';
+import { formatDateDDMMYYYY } from '../utils/dateFormat.ts';
 import {
   BookOpen,
   CalendarCheck2,
@@ -694,7 +694,7 @@ export function AcademicYearView({
                         )}
                       </td>
                       <td className="py-3 px-3 align-middle whitespace-nowrap text-[11px] text-slate-600 hidden md:table-cell">
-                        {formatDateMMDDYYYY(period.updatedAt)}
+                        {formatDateDDMMYYYY(period.updatedAt)}
                       </td>
                       {isAdmin && (
                         <td className="py-3 px-4 align-middle whitespace-nowrap">

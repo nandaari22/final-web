@@ -1,7 +1,7 @@
 /**
- * Utilitas terpusat format tanggal aplikasi: MM-DD-YYYY
+ * Utilitas terpusat format tanggal aplikasi: DD-MM-YYYY
  * Menyimpan nilai internal/API tetap ISO YYYY-MM-DD agar kompatibel dengan database,
- * filter, dan pengurutan, sementara seluruh tampilan dan input memakai MM-DD-YYYY.
+ * filter, dan pengurutan, sementara seluruh tampilan dan input memakai DD-MM-YYYY.
  */
 
 function pad2(num: number): string {
@@ -20,31 +20,31 @@ export function isValidCalendarDate(day: number, month: number, year: number): b
 }
 
 /**
- * Mengonversi YYYY-MM-DD (atau ISO datetime / MM-DD-YYYY) ke MM-DD-YYYY tanpa efek geser zona waktu.
+ * Mengonversi YYYY-MM-DD (atau ISO datetime / DD-MM-YYYY) ke DD-MM-YYYY tanpa efek geser zona waktu.
  */
-export function isoToMMDDYYYY(raw?: string | null): string {
+export function isoToDDMMYYYY(raw?: string | null): string {
   const s = String(raw || '').trim();
   if (!s) return '';
   const isoMatch = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (isoMatch) {
-    return `${isoMatch[2]}-${isoMatch[3]}-${isoMatch[1]}`;
+    return `${isoMatch[3]}-${isoMatch[2]}-${isoMatch[1]}`;
   }
-  const mdyMatch = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
-  if (mdyMatch) {
-    const mm = Number(mdyMatch[1]);
-    const dd = Number(mdyMatch[2]);
-    const yyyy = Number(mdyMatch[3]);
+  const dmyMatch = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
+  if (dmyMatch) {
+    const dd = Number(dmyMatch[1]);
+    const mm = Number(dmyMatch[2]);
+    const yyyy = Number(dmyMatch[3]);
     if (isValidCalendarDate(dd, mm, yyyy)) {
-      return `${pad2(mm)}-${pad2(dd)}-${yyyy}`;
+      return `${pad2(dd)}-${pad2(mm)}-${yyyy}`;
     }
   }
   return '';
 }
 
 /**
- * Format berbagai nilai tanggal (string ISO, MM-DD-YYYY, Date, timestamp) ke MM-DD-YYYY.
+ * Format berbagai nilai tanggal (string ISO, DD-MM-YYYY, Date, timestamp) ke DD-MM-YYYY.
  */
-export function formatDateMMDDYYYY(
+export function formatDateDDMMYYYY(
   raw?: string | number | Date | null,
   fallback = '-'
 ): string {
@@ -52,58 +52,58 @@ export function formatDateMMDDYYYY(
 
   if (raw instanceof Date) {
     if (Number.isNaN(raw.getTime())) return fallback;
-    return `${pad2(raw.getMonth() + 1)}-${pad2(raw.getDate())}-${raw.getFullYear()}`;
+    return `${pad2(raw.getDate())}-${pad2(raw.getMonth() + 1)}-${raw.getFullYear()}`;
   }
 
   if (typeof raw === 'number') {
     const d = new Date(raw);
     if (Number.isNaN(d.getTime())) return fallback;
-    return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}-${d.getFullYear()}`;
+    return `${pad2(d.getDate())}-${pad2(d.getMonth() + 1)}-${d.getFullYear()}`;
   }
 
   const s = String(raw).trim();
   if (!s || s === '-' || s === '0000-00-00') return fallback;
 
-  // ISO date-only YYYY-MM-DD (tanpa timezone shift) -> MM-DD-YYYY
+  // ISO date-only YYYY-MM-DD (tanpa timezone shift) -> DD-MM-YYYY
   const isoDateOnly = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (isoDateOnly) {
-    return `${isoDateOnly[2]}-${isoDateOnly[3]}-${isoDateOnly[1]}`;
+    return `${isoDateOnly[3]}-${isoDateOnly[2]}-${isoDateOnly[1]}`;
   }
 
-  // MM-DD-YYYY atau MM/DD/YYYY
-  const mdyMatch = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
-  if (mdyMatch) {
-    const mm = Number(mdyMatch[1]);
-    const dd = Number(mdyMatch[2]);
-    const yyyy = Number(mdyMatch[3]);
+  // DD-MM-YYYY atau DD/MM/YYYY
+  const dmyMatch = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
+  if (dmyMatch) {
+    const dd = Number(dmyMatch[1]);
+    const mm = Number(dmyMatch[2]);
+    const yyyy = Number(dmyMatch[3]);
     if (isValidCalendarDate(dd, mm, yyyy)) {
-      return `${pad2(mm)}-${pad2(dd)}-${yyyy}`;
-    }
-    // Fallback jika input lama berformat hari-bulan-tahun (angka pertama > 12)
-    if (isValidCalendarDate(mm, dd, yyyy)) {
       return `${pad2(dd)}-${pad2(mm)}-${yyyy}`;
+    }
+    // Fallback jika input lama berformat bulan-hari-tahun (angka kedua > 12)
+    if (isValidCalendarDate(mm, dd, yyyy)) {
+      return `${pad2(mm)}-${pad2(dd)}-${yyyy}`;
     }
   }
 
   // ISO datetime dengan jam / timezone
   const parsed = new Date(s.includes('T') ? s : s.replace(' ', 'T'));
   if (!Number.isNaN(parsed.getTime())) {
-    return `${pad2(parsed.getMonth() + 1)}-${pad2(parsed.getDate())}-${parsed.getFullYear()}`;
+    return `${pad2(parsed.getDate())}-${pad2(parsed.getMonth() + 1)}-${parsed.getFullYear()}`;
   }
 
   // Fallback jika hanya awalan YYYY-MM-DD
   const prefixIso = s.match(/(\d{4})-(\d{2})-(\d{2})/);
   if (prefixIso) {
-    return `${prefixIso[2]}-${prefixIso[3]}-${prefixIso[1]}`;
+    return `${prefixIso[3]}-${prefixIso[2]}-${prefixIso[1]}`;
   }
 
   return s;
 }
 
 /**
- * Format tanggal dan waktu ke MM-DD-YYYY HH:mm (opsional dengan detik).
+ * Format tanggal dan waktu ke DD-MM-YYYY HH:mm (opsional dengan detik).
  */
-export function formatDateTimeMMDDYYYY(
+export function formatDateTimeDDMMYYYY(
   raw?: string | number | Date | null,
   fallback = '-',
   withSeconds = false
@@ -118,10 +118,10 @@ export function formatDateTimeMMDDYYYY(
       : new Date(String(raw).trim().includes('T') ? String(raw).trim() : String(raw).trim().replace(' ', 'T'));
 
   if (Number.isNaN(d.getTime())) {
-    return typeof raw === 'string' ? formatDateMMDDYYYY(raw, fallback) : fallback;
+    return typeof raw === 'string' ? formatDateDDMMYYYY(raw, fallback) : fallback;
   }
 
-  const datePart = `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}-${d.getFullYear()}`;
+  const datePart = `${pad2(d.getDate())}-${pad2(d.getMonth() + 1)}-${d.getFullYear()}`;
   const timePart = withSeconds
     ? `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`
     : `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
@@ -129,10 +129,10 @@ export function formatDateTimeMMDDYYYY(
 }
 
 /**
- * Mengonversi teks MM-DD-YYYY (atau MM/DD/YYYY atau YYYY-MM-DD) menjadi ISO YYYY-MM-DD.
+ * Mengonversi teks DD-MM-YYYY (atau DD/MM/YYYY atau YYYY-MM-DD) menjadi ISO YYYY-MM-DD.
  * Mengembalikan '' jika tidak valid atau belum lengkap.
  */
-export function parseMMDDYYYYToIso(raw?: string | null): string {
+export function parseDDMMYYYYToIso(raw?: string | null): string {
   const s = String(raw || '').trim();
   if (!s) return '';
 
@@ -147,11 +147,11 @@ export function parseMMDDYYYYToIso(raw?: string | null): string {
     return '';
   }
 
-  const mdy = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
-  if (mdy) {
-    const mm = Number(mdy[1]);
-    const dd = Number(mdy[2]);
-    const yyyy = Number(mdy[3]);
+  const dmy = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+  if (dmy) {
+    const dd = Number(dmy[1]);
+    const mm = Number(dmy[2]);
+    const yyyy = Number(dmy[3]);
     if (isValidCalendarDate(dd, mm, yyyy)) {
       return `${yyyy}-${pad2(mm)}-${pad2(dd)}`;
     }
@@ -162,9 +162,9 @@ export function parseMMDDYYYYToIso(raw?: string | null): string {
 }
 
 /**
- * Masking otomatis saat pengguna mengetik angka tanggal menjadi MM-DD-YYYY.
+ * Masking otomatis saat pengguna mengetik angka tanggal menjadi DD-MM-YYYY.
  */
-export function maskMMDDYYYY(raw: string): string {
+export function maskDDMMYYYY(raw: string): string {
   const digits = String(raw || '').replace(/\D/g, '').slice(0, 8);
   if (digits.length <= 2) return digits;
   if (digits.length <= 4) return `${digits.slice(0, 2)}-${digits.slice(2)}`;
@@ -172,18 +172,18 @@ export function maskMMDDYYYY(raw: string): string {
 }
 
 /**
- * Ganti semua pola ISO YYYY-MM-DD di dalam teks bebas menjadi MM-DD-YYYY.
+ * Ganti semua pola ISO YYYY-MM-DD di dalam teks bebas menjadi DD-MM-YYYY.
  */
 export function replaceIsoDatesInText(text?: string | null): string {
   if (!text) return '';
-  return String(text).replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, '$2-$3-$1');
+  return String(text).replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, '$3-$2-$1');
 }
 
 /**
- * Format tanggal hari ini dalam format MM-DD-YYYY.
+ * Format tanggal hari ini dalam format DD-MM-YYYY.
  */
-export function getTodayMMDDYYYY(): string {
-  return formatDateMMDDYYYY(new Date());
+export function getTodayDDMMYYYY(): string {
+  return formatDateDDMMYYYY(new Date());
 }
 
 /**

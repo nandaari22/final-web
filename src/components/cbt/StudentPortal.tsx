@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { formatDateMMDDYYYY } from '../../utils/dateFormat.ts';
+import { formatDateDDMMYYYY } from '../../utils/dateFormat.ts';
 import { createPortal } from 'react-dom';
 import {
   CheckCircle2,
@@ -78,7 +78,7 @@ function toTimeHmsPortal(raw?: string | null, fallback = '07:00:00'): string {
 }
 
 function formatDateIdPortal(iso?: string | null): string {
-  return formatDateMMDDYYYY(iso, '-');
+  return formatDateDDMMYYYY(iso, '-');
 }
 
 function evaluatePortalExamSchedule(exam: ExamChoice | null): {

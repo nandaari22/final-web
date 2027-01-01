@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { formatDateMMDDYYYY } from '../../utils/dateFormat.ts';
+import { formatDateDDMMYYYY } from '../../utils/dateFormat.ts';
 import { Printer, BarChart3, Download, CheckCircle2, X, SlidersHorizontal, Save, Lock, Trash2, AlertTriangle, Search, Target, TrendingUp, Award, FileEdit, Users, CreditCard, ClipboardCheck, FileCheck2, KeyRound, CalendarDays } from 'lucide-react';
 import { apiFetch } from './api.ts';
 import { MathText } from './MathText.tsx';
@@ -1597,10 +1597,10 @@ export const AdminPrintAndAnalisa: React.FC<Props> = ({
             </div>
 
             <p className="text-xs sm:text-[13.5px] text-slate-700 leading-6 text-justify">
-              Pada hari ini tanggal <strong className="text-slate-900">{formatDateMMDDYYYY(activeUjian?.XTglUjian, '-')}</strong>
+              Pada hari ini tanggal <strong className="text-slate-900">{formatDateDDMMYYYY(activeUjian?.XTglUjian, '-')}</strong>
               {activeUjian?.XTglSelesai && activeUjian.XTglSelesai !== activeUjian.XTglUjian ? (
                 <>
-                  {' '}s/d <strong className="text-slate-900">{formatDateMMDDYYYY(activeUjian.XTglSelesai, '-')}</strong>
+                  {' '}s/d <strong className="text-slate-900">{formatDateDDMMYYYY(activeUjian.XTglSelesai, '-')}</strong>
                 </>
               ) : null}
               , bertempat di <strong className="text-slate-900">{schoolName}</strong> ({schoolCity}), telah diselenggarakan Ujian Berbasis

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { formatDateMMDDYYYY } from '../../../utils/dateFormat.ts';
+import { formatDateDDMMYYYY } from '../../../utils/dateFormat.ts';
 import { ADMIN_DELETE_LOCK_TITLE, isCurrentActorAdmin } from '../../../utils/deleteGuard.ts';
 import {
   Calendar,
@@ -1427,7 +1427,7 @@ export const ELearningView: React.FC<ELearningViewProps> = ({ route, session, db
                             {k ? <span className="font-normal text-slate-500"> · {k.nama_kelas}</span> : null}
                           </span>
                           <div className="flex items-center gap-1.5 shrink-0">
-                            <span className="tabular-nums">{formatDateMMDDYYYY(c.tgl)}</span>
+                            <span className="tabular-nums">{formatDateDDMMYYYY(c.tgl)}</span>
                             {!isSiswaView && c.id_catatan ? (
                               isCurrentActorAdmin() ? (
 <button

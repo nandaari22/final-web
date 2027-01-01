@@ -12,9 +12,11 @@ function renderLayoutStart(array $user, string $effectiveMenu, string $activeNav
     $appIconAnimClass = $appIconAnim === 'none' ? '' : 'app-icon-anim-' . $appIconAnim;
     $appBgOpacityPct = max(1, min(100, (int)($normalizedAppearance['appBackgroundOpacity'] ?? 80)));
     $appBgLayerAlpha = number_format((100 - $appBgOpacityPct) / 100, 2, '.', '');
-    $appBgAnimLayerAlpha = $appBgUrl !== ''
-        ? '1'
-        : number_format(max(0.28, (100 - $appBgOpacityPct) / 100), 2, '.', '');
+    $appBgAnimLayerAlpha = $appBgColor !== ''
+        ? $appBgLayerAlpha
+        : ($appBgUrl !== ''
+            ? '1'
+            : number_format(max(0.28, (100 - $appBgOpacityPct) / 100), 2, '.', ''));
     $navBgUrl = normalizeMediaUrl((string)($normalizedAppearance['navBackgroundUrl'] ?? ''));
     $navBgColor = (string)($normalizedAppearance['navBackgroundColor'] ?? '');
     $navWhiteScreenAnim = (string)($normalizedAppearance['navWhiteScreenAnim'] ?? 'aurora');
@@ -35,7 +37,12 @@ function renderLayoutStart(array $user, string $effectiveMenu, string $activeNav
         $bLum = hexdec(substr($hex, 5, 2)) / 255;
         return (0.2126 * $rLum + 0.7152 * $gLum + 0.0722 * $bLum) < 0.45;
     };
-    $isNavBgDark = $isHexDarkFn($navBgColor);
+    $navBgOpacityPct = max(1, min(100, (int)($normalizedAppearance['navBackgroundOpacity'] ?? 80)));
+    $navBgLayerAlpha = number_format((100 - $navBgOpacityPct) / 100, 2, '.', '');
+    $navBgAnimLayerAlpha = $navBgUrl !== ''
+        ? '1'
+        : number_format(max(0.25, (100 - $navBgOpacityPct) / 100), 2, '.', '');
+    $isNavBgDark = $isHexDarkFn($navBgColor) && (float)$navBgLayerAlpha >= 0.45;
     $navActiveBgDarkAttr = $navActiveBgMode === 'solid' ? ($isHexDarkFn($navActiveBgColor) ? '1' : '0') : '';
     $navBrandTextAnim = (string)($normalizedAppearance['navBrandTextAnim'] ?? 'aurora');
     $navBrandTextColor = (string)($normalizedAppearance['navBrandTextColor'] ?? '');
@@ -51,8 +58,6 @@ function renderLayoutStart(array $user, string $effectiveMenu, string $activeNav
         $nbhInlineStyleParts[] = '--nbh-text-color: ' . e($navBrandTextColor) . ';';
     }
     $nbhInlineStyle = implode(' ', $nbhInlineStyleParts);
-    $navBgOpacityPct = max(1, min(100, (int)($normalizedAppearance['navBackgroundOpacity'] ?? 80)));
-    $navBgLayerAlpha = number_format((100 - $navBgOpacityPct) / 100, 2, '.', '');
     $headerAppName = trim((string)($normalizedAppearance['appName'] ?? '')) ?: 'RuangKelas';
     $websiteLogoUrl = normalizeMediaUrl((string)($normalizedAppearance['websiteLogoUrl'] ?? ''));
     $adminSidebarLogo = $websiteLogoUrl !== ''
@@ -1502,16 +1507,13 @@ function renderLayoutStart(array $user, string $effectiveMenu, string $activeNav
 </head>
 <body class="relative min-h-screen text-slate-900 antialiased flex">
   <?php
-  $appBgLayerStyle = $appBgColor !== '' ? 'background-color: ' . e($appBgColor) . ';' : '';
+  $appBgLayerStyle = '';
   $appBgAnimStyleParts = ['opacity: ' . e($appBgAnimLayerAlpha) . ';'];
   if ($appBgColor !== '') {
       $appBgAnimStyleParts[] = '--abg-tint-color: ' . e($appBgColor) . ';';
   }
   $appBgAnimStyle = implode(' ', $appBgAnimStyleParts);
   $sidebarInlineStyleParts = [];
-  if ($navBgColor !== '') {
-      $sidebarInlineStyleParts[] = 'background-color: ' . e($navBgColor) . '; background-image: none;';
-  }
   if ($navIconColor !== '') {
       $sidebarInlineStyleParts[] = '--nav-icon-color: ' . e($navIconColor) . ';';
   }
@@ -1537,16 +1539,17 @@ function renderLayoutStart(array $user, string $effectiveMenu, string $activeNav
   </div>
   <div id="mobile-backdrop" onclick="toggleSidebar(false)" class="hidden fixed inset-0 z-40 bg-slate-900/25 backdrop-blur-xs lg:hidden"></div>
 
-  <aside id="app-sidebar"<?= $navIconColor !== '' ? ' data-nav-icon-color="1"' : '' ?><?= $navHoverColor !== '' ? ' data-nav-hover-color="1"' : '' ?> data-nav-icon-anim="<?= e($appIconAnim) ?>"<?= $navActiveFontMode !== '' ? ' data-nav-active-font="' . e($navActiveFontMode) . '"' : '' ?><?= $navActiveBgMode !== '' ? ' data-nav-active-bg="' . e($navActiveBgMode) . '"' : '' ?><?= $navActiveBgDarkAttr !== '' ? ' data-nav-active-bg-dark="' . e($navActiveBgDarkAttr) . '"' : '' ?><?= $isNavBgDark ? ' data-nav-dark="1"' : '' ?><?= $sidebarInlineStyle !== '' ? ' style="' . $sidebarInlineStyle . '"' : '' ?> class="print:hidden fixed lg:sticky lg:top-0 lg:h-screen overflow-hidden inset-y-0 left-0 z-50 w-64 <?= $navBgColor === '' ? 'bg-white ' : '' ?>backdrop-blur-xl text-slate-800 border-r border-indigo-100/90 shadow-[4px_0_24px_rgba(99,102,241,0.07)] flex flex-col transition-transform duration-200 -translate-x-full lg:translate-x-0 shrink-0">
+  <aside id="app-sidebar"<?= $navIconColor !== '' ? ' data-nav-icon-color="1"' : '' ?><?= $navHoverColor !== '' ? ' data-nav-hover-color="1"' : '' ?> data-nav-icon-anim="<?= e($appIconAnim) ?>"<?= $navActiveFontMode !== '' ? ' data-nav-active-font="' . e($navActiveFontMode) . '"' : '' ?><?= $navActiveBgMode !== '' ? ' data-nav-active-bg="' . e($navActiveBgMode) . '"' : '' ?><?= $navActiveBgDarkAttr !== '' ? ' data-nav-active-bg-dark="' . e($navActiveBgDarkAttr) . '"' : '' ?><?= $isNavBgDark ? ' data-nav-dark="1"' : '' ?><?= $sidebarInlineStyle !== '' ? ' style="' . $sidebarInlineStyle . '"' : '' ?> class="print:hidden fixed lg:sticky lg:top-0 lg:h-screen overflow-hidden inset-y-0 left-0 z-50 w-64 bg-white backdrop-blur-xl text-slate-800 border-r border-indigo-100/90 shadow-[4px_0_24px_rgba(99,102,241,0.07)] flex flex-col transition-transform duration-200 -translate-x-full lg:translate-x-0 shrink-0">
     <div id="sksd-sidebar-bg-layer" aria-hidden="true" class="absolute inset-0 z-0 pointer-events-none overflow-hidden">
-      <div id="sksd-sidebar-bg-anim" data-nfc-screen="<?= e($navWhiteScreenAnim) ?>" class="<?= $navBgColor !== '' ? 'hidden ' : '' ?>nfc-screen border-0 rounded-none shadow-none absolute inset-0 w-full h-full pointer-events-none">
+      <div id="sksd-sidebar-bg-anim" data-nfc-screen="<?= e($navWhiteScreenAnim) ?>" class="<?= $navBgColor !== '' ? 'hidden ' : '' ?>nfc-screen border-0 rounded-none shadow-none absolute inset-0 w-full h-full pointer-events-none" style="opacity: <?= e($navBgAnimLayerAlpha) ?>;">
         <span class="nfc-grid" aria-hidden="true"></span>
         <span class="nfc-orb nfc-orb-a" aria-hidden="true"></span>
         <span class="nfc-orb nfc-orb-b" aria-hidden="true"></span>
         <span class="nfc-sheen" aria-hidden="true"></span>
       </div>
-      <img id="sksd-sidebar-bg-img" src="<?= e($navBgUrl) ?>" alt="" class="<?= $navBgUrl === '' ? 'hidden ' : '' ?>relative w-full h-full object-cover object-center" style="opacity: <?= e($navBgLayerAlpha) ?>;">
-      <div id="sksd-sidebar-bg-icons" class="<?= $appIconAnim === 'none' ? 'hidden ' : '' ?>absolute inset-0 pointer-events-none overflow-hidden opacity-[0.13]" data-icon-anim="<?= e($appIconAnim) ?>">
+      <div id="sksd-sidebar-bg-color" class="<?= $navBgColor === '' ? 'hidden ' : '' ?>absolute inset-0 w-full h-full pointer-events-none" style="background-color: <?= e($navBgColor) ?>; opacity: <?= e($navBgLayerAlpha) ?>;"></div>
+      <img id="sksd-sidebar-bg-img" src="<?= e($navBgUrl) ?>" alt="" class="<?= $navBgUrl === '' ? 'hidden ' : '' ?>absolute inset-0 z-[1] w-full h-full object-cover object-center pointer-events-none" style="opacity: <?= e($navBgLayerAlpha) ?>;">
+      <div id="sksd-sidebar-bg-icons" class="<?= $appIconAnim === 'none' ? 'hidden ' : '' ?>absolute inset-0 z-[2] pointer-events-none overflow-hidden opacity-[0.13]" data-icon-anim="<?= e($appIconAnim) ?>">
         <i data-lucide="graduation-cap" class="sksd-bg-anim-icon absolute top-[18%] right-3 w-7 h-7 text-indigo-500 <?= e($appIconAnimClass) ?>"></i>
         <i data-lucide="book-marked" class="sksd-bg-anim-icon absolute top-[42%] left-2.5 w-6 h-6 text-sky-500 <?= e($appIconAnimClass) ?> app-bg-icon-float-delay-1"></i>
         <i data-lucide="award" class="sksd-bg-anim-icon absolute top-[64%] right-4 w-7 h-7 text-emerald-500 <?= e($appIconAnimClass) ?> app-bg-icon-float-delay-2"></i>
@@ -2076,8 +2079,8 @@ function renderLayoutEnd(): void
     if (window.SKSD && typeof window.SKSD.initAdminDeleteLock === 'function') {
       window.SKSD.initAdminDeleteLock();
     }
-    if (window.SKSD && typeof window.SKSD.initDateInputsMMDDYYYY === 'function') {
-      window.SKSD.initDateInputsMMDDYYYY();
+    if (window.SKSD && typeof window.SKSD.initDateInputsDDMMYYYY === 'function') {
+      window.SKSD.initDateInputsDDMMYYYY();
     }
     function toggleSidebar(open) {
       const sb = document.getElementById('app-sidebar');
@@ -2327,8 +2330,8 @@ function renderLayoutEnd(): void
           var raw = String(dateStr).trim();
           var m = raw.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/);
           if (m) {
-            var mdy = m[2] + '-' + m[3] + '-' + m[1];
-            return m[4] && m[5] ? mdy + ' ' + m[4] + ':' + m[5] : mdy;
+            var dmy = m[3] + '-' + m[2] + '-' + m[1];
+            return m[4] && m[5] ? dmy + ' ' + m[4] + ':' + m[5] : dmy;
           }
           return raw;
         }

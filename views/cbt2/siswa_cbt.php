@@ -118,7 +118,7 @@ $cbt2StudentExamQuestionCount = static function (array $jadwal, array $bank, ?ar
         + $pickCount($counts[5], (int)($bank['tampil_esai'] ?? 0));
 };
 
-$nowDateLabel = date('m-d-Y');
+$nowDateLabel = date('d-m-Y');
 
 $heroRightHtml = $selectedJadwal === null
     ? '<a href="index.php?menu=ujian-cbt-2-siswa-cbt" class="px-3.5 py-2 text-xs font-bold text-teal-800 bg-white hover:bg-teal-50 rounded-lg shadow-sm inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all">'

@@ -1940,7 +1940,7 @@ function fmtDiscDateDmy(raw) {
   }
   const s = String(raw ?? '').trim();
   const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  return m ? `${m[2]}-${m[3]}-${m[1]}` : (s || '—');
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : (s || '—');
 }
 
 function sanitizeDriveHref(url) {
@@ -3024,14 +3024,14 @@ function parseExcelDateToIso(raw) {
   if (!str) return DISC_TODAY;
   const isoMatch = str.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
   if (isoMatch) return `${isoMatch[1]}-${isoMatch[2].padStart(2, '0')}-${isoMatch[3].padStart(2, '0')}`;
-  const mdyMatch = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
-  if (mdyMatch) {
-    const first = Number(mdyMatch[1]);
-    const second = Number(mdyMatch[2]);
-    if (first > 12 && second <= 12) {
-      return `${mdyMatch[3]}-${mdyMatch[2].padStart(2, '0')}-${mdyMatch[1].padStart(2, '0')}`;
+  const dmyMatch = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+  if (dmyMatch) {
+    const first = Number(dmyMatch[1]);
+    const second = Number(dmyMatch[2]);
+    if (second > 12 && first <= 12) {
+      return `${dmyMatch[3]}-${dmyMatch[1].padStart(2, '0')}-${dmyMatch[2].padStart(2, '0')}`;
     }
-    return `${mdyMatch[3]}-${mdyMatch[1].padStart(2, '0')}-${mdyMatch[2].padStart(2, '0')}`;
+    return `${dmyMatch[3]}-${dmyMatch[2].padStart(2, '0')}-${dmyMatch[1].padStart(2, '0')}`;
   }
   return DISC_TODAY;
 }

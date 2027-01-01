@@ -1,5 +1,5 @@
 import { DateInput } from './DateInput.tsx';
-import { formatDateMMDDYYYY } from '../utils/dateFormat.ts';
+import { formatDateDDMMYYYY } from '../utils/dateFormat.ts';
 import {
   AlertTriangle,
   ArrowRight,
@@ -911,8 +911,8 @@ export function DisciplineView({
         if (rec.date > existing.latestDate) existing.latestDate = rec.date;
         existing.details.push(
           rec.isCompleted
-            ? `${formatDateMMDDYYYY(rec.date)}: ${rec.violationName} (Selesai · Terkunci - 0 pt)`
-            : `${formatDateMMDDYYYY(rec.date)}: ${rec.violationName}${rec.description ? ` — ${rec.description}` : ''} (+${rec.points} pt)`
+            ? `${formatDateDDMMYYYY(rec.date)}: ${rec.violationName} (Selesai · Terkunci - 0 pt)`
+            : `${formatDateDDMMYYYY(rec.date)}: ${rec.violationName}${rec.description ? ` — ${rec.description}` : ''} (+${rec.points} pt)`
         );
         existing.records.push(rec);
         grouped.set(key, existing);
@@ -1467,14 +1467,14 @@ export function DisciplineView({
     if (isoMatch) {
       return `${isoMatch[1]}-${isoMatch[2].padStart(2, '0')}-${isoMatch[3].padStart(2, '0')}`;
     }
-    const mdyMatch = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
-    if (mdyMatch) {
-      const first = Number(mdyMatch[1]);
-      const second = Number(mdyMatch[2]);
-      if (first > 12 && second <= 12) {
-        return `${mdyMatch[3]}-${mdyMatch[2].padStart(2, '0')}-${mdyMatch[1].padStart(2, '0')}`;
+    const dmyMatch = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+    if (dmyMatch) {
+      const first = Number(dmyMatch[1]);
+      const second = Number(dmyMatch[2]);
+      if (second > 12 && first <= 12) {
+        return `${dmyMatch[3]}-${dmyMatch[1].padStart(2, '0')}-${dmyMatch[2].padStart(2, '0')}`;
       }
-      return `${mdyMatch[3]}-${mdyMatch[1].padStart(2, '0')}-${mdyMatch[2].padStart(2, '0')}`;
+      return `${dmyMatch[3]}-${dmyMatch[2].padStart(2, '0')}-${dmyMatch[1].padStart(2, '0')}`;
     }
     return getTodayIso();
   }
@@ -4318,7 +4318,7 @@ export function DisciplineView({
                               <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-1 mt-0.5">
                                 <span className="font-semibold text-teal-700">{item.className}</span>
                                 <span aria-hidden="true" className="text-slate-300">·</span>
-                                <span className="font-mono tabular-nums">{formatDateMMDDYYYY(item.date)}</span>
+                                <span className="font-mono tabular-nums">{formatDateDDMMYYYY(item.date)}</span>
                                 <span aria-hidden="true" className="text-slate-300">·</span>
                                 <span className={`font-semibold ${catTone}`}>{item.category}</span>
                               </div>
@@ -4918,7 +4918,7 @@ export function DisciplineView({
                     {dailyRecapRecords.length}
                   </span>{' '}
                   catatan pelanggaran kedisiplinan
-                  {recapDailyDate ? ` pada tanggal ${formatDateMMDDYYYY(recapDailyDate)}` : ' (semua tanggal)'}
+                  {recapDailyDate ? ` pada tanggal ${formatDateDDMMYYYY(recapDailyDate)}` : ' (semua tanggal)'}
                 </p>
               </div>
 
@@ -5105,7 +5105,7 @@ export function DisciplineView({
                       }`}
                     >
                       <td className="py-2.5 px-4 sm:px-5 font-mono tabular-nums text-xs text-slate-600 whitespace-nowrap">
-                        {formatDateMMDDYYYY(rec.date)}
+                        {formatDateDDMMYYYY(rec.date)}
                       </td>
                       <td className="py-2.5 px-3.5 whitespace-nowrap">
                         <div className="flex items-center gap-2.5">
@@ -5937,7 +5937,7 @@ export function DisciplineView({
                           <span aria-hidden="true">·</span>
                           <span className="font-medium text-slate-700">{rec.className}</span>
                           <span aria-hidden="true">·</span>
-                          <span className="font-mono tabular-nums">{formatDateMMDDYYYY(rec.date)}</span>
+                          <span className="font-mono tabular-nums">{formatDateDDMMYYYY(rec.date)}</span>
                           <span aria-hidden="true">·</span>
                           <span>Pelapor: {rec.reportedBy}</span>
                         </div>
@@ -5983,7 +5983,7 @@ export function DisciplineView({
                           <UserCheck className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                           <span>
                             Tindak Lanjut: {rec.followUpBy || 'Wali Kelas / Guru BK'}
-                            {rec.followUpDate ? ` · ${formatDateMMDDYYYY(rec.followUpDate)}` : ''}
+                            {rec.followUpDate ? ` · ${formatDateDDMMYYYY(rec.followUpDate)}` : ''}
                           </span>
                         </div>
                         {rec.followUpAction && (
@@ -6677,7 +6677,7 @@ export function DisciplineView({
                   Detail Catatan Pelanggaran
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  <span className="font-mono tabular-nums">{formatDateMMDDYYYY(readingRecord.date)}</span>
+                  <span className="font-mono tabular-nums">{formatDateDDMMYYYY(readingRecord.date)}</span>
                   {' · '}
                   <span
                     className={`font-semibold ${
@@ -6803,7 +6803,7 @@ export function DisciplineView({
                         {(readingRecord.followUpBy || readingRecord.followUpDate) && (
                           <div className="text-[11px] text-slate-500">
                             {readingRecord.followUpBy || 'Wali Kelas / Guru BK'}
-                            {readingRecord.followUpDate ? ` · ${formatDateMMDDYYYY(readingRecord.followUpDate)}` : ''}
+                            {readingRecord.followUpDate ? ` · ${formatDateDDMMYYYY(readingRecord.followUpDate)}` : ''}
                           </div>
                         )}
                         {readingRecord.followUpAttachments &&
@@ -6925,7 +6925,7 @@ export function DisciplineView({
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <div className="flex flex-wrap items-center gap-2 text-slate-600">
                         <span className="font-mono tabular-nums font-semibold text-slate-800">
-                          #{i + 1} · {formatDateMMDDYYYY(rec.date)}
+                          #{i + 1} · {formatDateDDMMYYYY(rec.date)}
                         </span>
                         <span aria-hidden="true">·</span>
                         <span className={`font-semibold ${catColor}`}>{rec.categoryLabel}</span>

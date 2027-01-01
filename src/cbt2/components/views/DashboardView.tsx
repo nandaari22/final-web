@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { formatDateMMDDYYYY } from '../../../utils/dateFormat.ts';
+import { formatDateDDMMYYYY } from '../../../utils/dateFormat.ts';
 import {
   Activity,
   ArrowRight,
@@ -72,7 +72,7 @@ function useLiveClock() {
     minute: '2-digit',
     second: '2-digit',
   });
-  const dateText = formatDateMMDDYYYY(now);
+  const dateText = formatDateDDMMYYYY(now);
   return {
     timeText,
     dateText,

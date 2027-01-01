@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { formatDateMMDDYYYY } from '../utils/dateFormat.ts';
+import { formatDateDDMMYYYY } from '../utils/dateFormat.ts';
 import {
   Activity,
   ArrowRight,
@@ -135,7 +135,7 @@ export function DashboardView({
   const [selectedRankLevel, setSelectedRankLevel] = useState<string>('ALL');
 
   const today = new Date().toISOString().slice(0, 10);
-  const formattedToday = formatDateMMDDYYYY(new Date());
+  const formattedToday = formatDateDDMMYYYY(new Date());
 
   const allowNav = (menu: MenuKey) => (canNavigate ? canNavigate(menu) : true);
 
@@ -939,7 +939,7 @@ export function DashboardView({
                   Status Kelas Hari Ini
                 </h3>
                 <p className="text-[11px] text-slate-300 mt-0.5">
-                  Peringkat 1–5 ketidakhadiran terbanyak per jenjang · {formatDateMMDDYYYY(today)}
+                  Peringkat 1–5 ketidakhadiran terbanyak per jenjang · {formatDateDDMMYYYY(today)}
                 </p>
               </div>
             </div>

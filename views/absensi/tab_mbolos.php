@@ -846,7 +846,7 @@
             <?php $visibleNum = 0; foreach ($monthlyMbolosRows as $row):
               $stu = $row['student'];
               $detailParts = array_map(static fn (array $it): string =>
-                  $it['date'] . ' (' . $it['hourSlot'] . ($it['subject'] ? ' - ' . $it['subject'] : '') . ')',
+                  formatIndoDate((string)($it['date'] ?? '')) . ' (' . $it['hourSlot'] . ($it['subject'] ? ' - ' . $it['subject'] : '') . ')',
                   $row['items']
               );
               $detailJoined = implode('; ', $detailParts) ?: '—';
@@ -934,7 +934,7 @@
         <div class="p-3 flex items-center justify-between gap-3">
           <div>
             <h4 class="text-sm font-bold text-slate-900">Semester 1 (Juli – Desember <?= $semStartYear ?>)</h4>
-            <p class="text-xs text-slate-500 mt-0.5">Periode <?= e($rangeSem1['start']) ?> s/d <?= e($rangeSem1['end']) ?></p>
+            <p class="text-xs text-slate-500 mt-0.5">Periode <?= e(formatIndoDate((string)$rangeSem1['start'])) ?> s/d <?= e(formatIndoDate((string)$rangeSem1['end'])) ?></p>
           </div>
           <div class="text-right">
             <div class="text-2xl font-bold font-mono tabular-nums text-fuchsia-900"><?= count($mbolosSem1) ?></div>
@@ -948,7 +948,7 @@
         <div class="p-3 flex items-center justify-between gap-3">
           <div>
             <h4 class="text-sm font-bold text-slate-900">Semester 2 (Januari – Juni <?= $semEndYear ?>)</h4>
-            <p class="text-xs text-slate-500 mt-0.5">Periode <?= e($rangeSem2['start']) ?> s/d <?= e($rangeSem2['end']) ?></p>
+            <p class="text-xs text-slate-500 mt-0.5">Periode <?= e(formatIndoDate((string)$rangeSem2['start'])) ?> s/d <?= e(formatIndoDate((string)$rangeSem2['end'])) ?></p>
           </div>
           <div class="text-right">
             <div class="text-2xl font-bold font-mono tabular-nums text-rose-900"><?= count($mbolosSem2) ?></div>

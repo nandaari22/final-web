@@ -1,4 +1,4 @@
-import { formatDateMMDDYYYY } from '../utils/dateFormat.ts';
+import { formatDateDDMMYYYY } from '../utils/dateFormat.ts';
 import {
   ArrowRight,
   BookOpen,
@@ -1211,7 +1211,7 @@ export function CurhatView({
                       <div>
                         <div className="text-xs text-slate-500">
                           <span className="font-semibold text-rose-700">{entry.category}</span> ·
-                          Perasaan: {entry.mood} · {clsName} · {formatDateMMDDYYYY(entry.createdAt)}
+                          Perasaan: {entry.mood} · {clsName} · {formatDateDDMMYYYY(entry.createdAt)}
                         </div>
                         <h4 className="text-base font-bold text-slate-900 mt-1">
                           {entry.isAnonymous ? 'Siswa Anonim' : entry.studentName}

@@ -1791,14 +1791,20 @@ export default function App() {
     const b = parseInt(hex.slice(5, 7), 16) / 255;
     return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.45;
   };
-  const isNavBgDark = isHexDark(navBgColor);
-  const isNavActiveBgDark =
-    navActiveBgMode === 'solid' ? (isHexDark(navActiveBgColor) ? '1' : '0') : undefined;
   const navBgTransparency = Math.max(
     1,
     Math.min(100, Number(appearanceSettings.navBackgroundOpacity ?? 80))
   );
   const navBgLayerOpacity = Number(((100 - navBgTransparency) / 100).toFixed(2));
+  const isNavBgDark = isHexDark(navBgColor) && navBgLayerOpacity >= 0.45;
+  const isNavActiveBgDark =
+    navActiveBgMode === 'solid' ? (isHexDark(navActiveBgColor) ? '1' : '0') : undefined;
+  const appBgAnimLayerOpacity = appBgColor
+    ? appBgLayerOpacity
+    : appBgUrl
+    ? 1
+    : Math.max(0.28, appBgLayerOpacity);
+  const navBgAnimLayerOpacity = navBgUrl ? 1 : Math.max(0.25, navBgLayerOpacity);
   const navBrandTextAnim = appearanceSettings.navBrandTextAnim || 'aurora';
   const navBrandTextColor = appearanceSettings.navBrandTextColor || '';
   const navBrandIconAnim = appearanceSettings.navBrandIconAnim || 'breathe';
@@ -1812,7 +1818,6 @@ export default function App() {
       <div
         aria-hidden="true"
         className="print:hidden fixed inset-0 z-0 pointer-events-none bg-[#f8fafc] overflow-hidden"
-        style={appBgColor ? { backgroundColor: appBgColor } : undefined}
       >
         <div
           data-nfc-screen={appWhiteScreenAnim}
@@ -1820,7 +1825,7 @@ export default function App() {
           className="nfc-screen abg-anim-screen abg-anim-full absolute inset-0 w-full h-full pointer-events-none"
           style={
             {
-              opacity: appBgUrl ? 1 : Math.max(0.28, appBgLayerOpacity),
+              opacity: appBgAnimLayerOpacity,
               ...(appBgColor ? { '--abg-tint-color': appBgColor } : {}),
             } as React.CSSProperties
           }
@@ -1860,7 +1865,6 @@ export default function App() {
         data-nav-dark={isNavBgDark ? '1' : undefined}
         style={
           {
-            ...(navBgColor ? { backgroundColor: navBgColor, backgroundImage: 'none' } : {}),
             ...(navIconColor ? { '--nav-icon-color': navIconColor } : {}),
             ...(navHoverColor ? { '--nav-hover-color': navHoverColor } : {}),
             ...(navActiveFontMode === 'solid'
@@ -1871,18 +1875,16 @@ export default function App() {
               : {}),
           } as React.CSSProperties
         }
-        className={`print:hidden fixed lg:sticky lg:top-0 lg:h-screen overflow-hidden shrink-0 inset-y-0 left-0 z-50 w-64 ${
-          navBgColor ? '' : 'bg-white'
-        } backdrop-blur-xl text-slate-800 border-r border-indigo-100/90 shadow-[4px_0_24px_rgba(99,102,241,0.07)] flex flex-col transition-transform duration-200 lg:translate-x-0 ${
+        className={`print:hidden fixed lg:sticky lg:top-0 lg:h-screen overflow-hidden shrink-0 inset-y-0 left-0 z-50 w-64 bg-white backdrop-blur-xl text-slate-800 border-r border-indigo-100/90 shadow-[4px_0_24px_rgba(99,102,241,0.07)] flex flex-col transition-transform duration-200 lg:translate-x-0 ${
           mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        {(!navBgColor || navBgUrl || appIconAnimation !== 'none') && (
-          <div aria-hidden="true" className="absolute inset-0 z-0 pointer-events-none overflow-hidden">
+        <div aria-hidden="true" className="absolute inset-0 z-0 pointer-events-none overflow-hidden">
             {!navBgColor && (
               <div
                 data-nfc-screen={navWhiteScreenAnim}
                 className="nfc-screen border-0 rounded-none shadow-none absolute inset-0 w-full h-full pointer-events-none"
+                style={{ opacity: navBgAnimLayerOpacity }}
               >
                 <span className="nfc-grid" aria-hidden="true" />
                 <span className="nfc-orb nfc-orb-a" aria-hidden="true" />
@@ -1890,24 +1892,29 @@ export default function App() {
                 <span className="nfc-sheen" aria-hidden="true" />
               </div>
             )}
+            {navBgColor && (
+              <div
+                className="absolute inset-0 w-full h-full pointer-events-none"
+                style={{ backgroundColor: navBgColor, opacity: navBgLayerOpacity }}
+              />
+            )}
             {navBgUrl && (
               <img
                 src={navBgUrl}
                 alt=""
-                className="relative w-full h-full object-cover object-center"
+                className="absolute inset-0 z-[1] w-full h-full object-cover object-center pointer-events-none"
                 style={{ opacity: navBgLayerOpacity }}
               />
             )}
             {appIconAnimation !== 'none' && (
-              <div className="absolute inset-0 pointer-events-none overflow-hidden opacity-[0.13]">
+              <div className="absolute inset-0 z-[2] pointer-events-none overflow-hidden opacity-[0.13]">
                 <GraduationCap className={`absolute top-[18%] right-3 w-7 h-7 text-indigo-500 ${appIconAnimClass}`} />
                 <BookMarked className={`absolute top-[42%] left-2.5 w-6 h-6 text-sky-500 ${appIconAnimClass} app-bg-icon-float-delay-1`} />
                 <Award className={`absolute top-[64%] right-4 w-7 h-7 text-emerald-500 ${appIconAnimClass} app-bg-icon-float-delay-2`} />
                 <Trophy className={`absolute bottom-[10%] left-5 w-6 h-6 text-amber-500 ${appIconAnimClass} app-bg-icon-float-delay-3`} />
               </div>
             )}
-          </div>
-        )}
+        </div>
         <div className="relative z-10 flex-1 overflow-y-auto nav-sidebar-scroll flex flex-col justify-between">
         <div>
           <div aria-hidden="true" className="nbh-ribbon" data-nbh-screen-anim={navBrandScreenAnim} />

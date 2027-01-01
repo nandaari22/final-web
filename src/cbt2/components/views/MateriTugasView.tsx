@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { formatDateMMDDYYYY } from '../../../utils/dateFormat.ts';
+import { formatDateDDMMYYYY } from '../../../utils/dateFormat.ts';
 import { ADMIN_DELETE_LOCK_TITLE, isCurrentActorAdmin } from '../../../utils/deleteGuard.ts';
 import {
   BookOpen,
@@ -584,7 +584,7 @@ export const MateriTugasView: React.FC<MateriTugasViewProps> = ({
                           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 tabular-nums">
                             <span>{item.nama_guru?.trim() || guru?.nama_guru || 'Guru Pengampu'}</span>
                             <span aria-hidden="true">·</span>
-                            <span>{formatDateMMDDYYYY(item.tgl_mulai || item.created_on)}</span>
+                            <span>{formatDateDDMMYYYY(item.tgl_mulai || item.created_on)}</span>
                           </div>
                         </div>
                       </div>

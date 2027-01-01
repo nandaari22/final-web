@@ -1060,7 +1060,7 @@ $gradeLevels = getGradeLevelOptions($classes);
           timeEl.textContent = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
         }
         if (dateEl) {
-          dateEl.textContent = `${pad(now.getMonth() + 1)}-${pad(now.getDate())}-${now.getFullYear()}`;
+          dateEl.textContent = `${pad(now.getDate())}-${pad(now.getMonth() + 1)}-${now.getFullYear()}`;
         }
         if (tzEl) {
           const offsetMin = -now.getTimezoneOffset();

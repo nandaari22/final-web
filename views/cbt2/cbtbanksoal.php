@@ -1518,7 +1518,7 @@ $resolveGuruName = static function (int $gid) use ($cbt2GuruMap, $waliGuruOption
         <div class="flex flex-wrap items-center gap-3 shrink-0">
           <div class="px-4 py-2.5 rounded-xl bg-white/15 backdrop-blur-sm border border-white/25 text-right">
             <div class="font-mono text-lg font-bold leading-none tabular-nums" id="cbt2-live-clock-time"><?= date('H:i:s') ?></div>
-            <div class="text-[11px] text-white/85 mt-1" id="cbt2-live-clock-date"><?= date('m-d-Y') ?></div>
+            <div class="text-[11px] text-white/85 mt-1" id="cbt2-live-clock-date"><?= date('d-m-Y') ?></div>
           </div>
           <?php if ($cbt2IsStaff): ?>
             <button type="button" id="cbt2OpenCreateBankBtn"
@@ -2511,7 +2511,7 @@ $resolveGuruName = static function (int $gid) use ($cbt2GuruMap, $waliGuruOption
       if (dateEl) {
         var dd = String(now.getDate()).padStart(2, '0');
         var mm = String(now.getMonth() + 1).padStart(2, '0');
-        dateEl.textContent = mm + '-' + dd + '-' + now.getFullYear();
+        dateEl.textContent = dd + '-' + mm + '-' + now.getFullYear();
       }
     }
     tick();

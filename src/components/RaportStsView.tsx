@@ -1,5 +1,5 @@
 import { DateInput } from './DateInput.tsx';
-import { formatDateMMDDYYYY } from '../utils/dateFormat.ts';
+import { formatDateDDMMYYYY } from '../utils/dateFormat.ts';
 import {
   AlertCircle,
   AlertTriangle,
@@ -115,7 +115,7 @@ const INDONESIAN_MONTHS = [
 ];
 
 function formatIndoDate(dateStr: string): string {
-  return formatDateMMDDYYYY(dateStr, '—');
+  return formatDateDDMMYYYY(dateStr, '—');
 }
 
 function getSemesterDateRange(academicYear: string, semester: StsSemester): { start: string; end: string } {

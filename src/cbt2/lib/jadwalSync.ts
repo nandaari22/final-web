@@ -1,4 +1,4 @@
-import { formatDateMMDDYYYY } from '../../utils/dateFormat.ts';
+import { formatDateDDMMYYYY } from '../../utils/dateFormat.ts';
 import type {
   AuthSession,
   CbtBankSoal,
@@ -91,6 +91,6 @@ export function getJadwalPhase(
 }
 
 export function formatShortDateId(iso: string): string {
-  return formatDateMMDDYYYY(iso, '-');
+  return formatDateDDMMYYYY(iso, '-');
 }
 

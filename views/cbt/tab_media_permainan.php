@@ -493,11 +493,11 @@ $themes = [
     const d = new Date(raw);
     if (isNaN(d.getTime())) {
       const m = String(raw).trim().match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/);
-      if (m) return m[2] + '-' + m[3] + '-' + m[1] + (m[4] && m[5] ? ' ' + m[4] + ':' + m[5] : '');
+      if (m) return m[3] + '-' + m[2] + '-' + m[1] + (m[4] && m[5] ? ' ' + m[4] + ':' + m[5] : '');
       return String(raw);
     }
     const pad = function (n) { return String(n).padStart(2, '0'); };
-    return pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + '-' + d.getFullYear() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+    return pad(d.getDate()) + '-' + pad(d.getMonth() + 1) + '-' + d.getFullYear() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
   }
   function parseKelasString(raw) {
     return String(raw || '').split(/[,;]+/).map(function (s) { return s.trim(); }).filter(function (s) {

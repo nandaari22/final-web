@@ -1,5 +1,5 @@
 import type { ClassRoom, OnlinePresenceEntry, UserAccount } from '../types.ts';
-import { formatDateMMDDYYYY } from './dateFormat.ts';
+import { formatDateDDMMYYYY } from './dateFormat.ts';
 
 export function getPresenceAccountKey(entry: OnlinePresenceEntry): string {
   const portal = entry.portal === 'student' ? 'student' : 'staff';
@@ -104,6 +104,6 @@ export function formatDurationIndo(totalSeconds: number): string {
 
 export function formatIndoDateShort(dateStr?: string): string {
   if (!dateStr) return '';
-  return formatDateMMDDYYYY(dateStr, dateStr);
+  return formatDateDDMMYYYY(dateStr, dateStr);
 }
 

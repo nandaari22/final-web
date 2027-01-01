@@ -1,4 +1,4 @@
-import { formatDateTimeMMDDYYYY } from '../utils/dateFormat.ts';
+import { formatDateTimeDDMMYYYY } from '../utils/dateFormat.ts';
 import {
   AlertTriangle,
   ArchiveRestore,
@@ -55,7 +55,7 @@ interface BackupRestoreViewProps {
 }
 
 function formatDateTimeIndo(iso: string | null | undefined): string {
-  return formatDateTimeMMDDYYYY(iso, '—');
+  return formatDateTimeDDMMYYYY(iso, '—');
 }
 
 const DEFAULT_AUTO_SETTINGS: AutoBackupSettings = {

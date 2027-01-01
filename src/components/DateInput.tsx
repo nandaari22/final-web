@@ -10,9 +10,9 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  isoToMMDDYYYY,
-  maskMMDDYYYY,
-  parseMMDDYYYYToIso,
+  isoToDDMMYYYY,
+  maskDDMMYYYY,
+  parseDDMMYYYYToIso,
   toLocalIsoDate,
 } from '../utils/dateFormat.ts';
 
@@ -73,9 +73,9 @@ function buildIso(year: number, monthIndex: number, day: number): string {
 }
 
 /**
- * Input & pemilih tanggal terpadu berformat MM-DD-YYYY.
+ * Input & pemilih tanggal terpadu berformat DD-MM-YYYY.
  * Tidak bergantung pada locale browser/OS, sehingga tampilan di dalam kotak input
- * maupun popup kalender selalu konsisten MM-DD-YYYY.
+ * maupun popup kalender selalu konsisten DD-MM-YYYY.
  * Nilai internal/onChange tetap ISO YYYY-MM-DD agar filter, sort, dan database tetap akurat.
  */
 export function DateInput({
@@ -89,14 +89,14 @@ export function DateInput({
   disabled,
   readOnly,
   className = '',
-  placeholder = 'MM-DD-YYYY',
+  placeholder = 'DD-MM-YYYY',
   title,
   'aria-label': ariaLabel,
 }: DateInputProps) {
-  const normalizedIso = value ? parseMMDDYYYYToIso(value) || '' : '';
-  const displayFromProp = isoToMMDDYYYY(normalizedIso);
-  const minIso = min ? parseMMDDYYYYToIso(min) || '' : '';
-  const maxIso = max ? parseMMDDYYYYToIso(max) || '' : '';
+  const normalizedIso = value ? parseDDMMYYYYToIso(value) || '' : '';
+  const displayFromProp = isoToDDMMYYYY(normalizedIso);
+  const minIso = min ? parseDDMMYYYYToIso(min) || '' : '';
+  const maxIso = max ? parseDDMMYYYYToIso(max) || '' : '';
 
   const [text, setText] = useState(displayFromProp);
   const [isFocused, setIsFocused] = useState(false);
@@ -220,7 +220,7 @@ export function DateInput({
 
   const handleTextChange = (e: ChangeEvent<HTMLInputElement>) => {
     if (disabled || readOnly) return;
-    const masked = maskMMDDYYYY(e.target.value);
+    const masked = maskDDMMYYYY(e.target.value);
     setText(masked);
 
     if (!masked) {
@@ -229,7 +229,7 @@ export function DateInput({
     }
 
     if (masked.length === 10) {
-      const nextIso = parseMMDDYYYYToIso(masked);
+      const nextIso = parseDDMMYYYYToIso(masked);
       if (nextIso && !isOutOfRange(nextIso)) {
         emitChange(nextIso);
         const p = parseIsoParts(nextIso);
@@ -248,9 +248,9 @@ export function DateInput({
       if (normalizedIso) emitChange('');
       return;
     }
-    const parsed = parseMMDDYYYYToIso(text);
+    const parsed = parseDDMMYYYYToIso(text);
     if (parsed && !isOutOfRange(parsed)) {
-      setText(isoToMMDDYYYY(parsed));
+      setText(isoToDDMMYYYY(parsed));
       if (parsed !== normalizedIso) emitChange(parsed);
     } else {
       // Kembalikan ke nilai valid terakhir jika input belum lengkap / tidak valid
@@ -274,7 +274,7 @@ export function DateInput({
   const handleSelectDay = (iso: string) => {
     if (isOutOfRange(iso)) return;
     emitChange(iso);
-    setText(isoToMMDDYYYY(iso));
+    setText(isoToDDMMYYYY(iso));
     setOpen(false);
   };
 
@@ -344,7 +344,7 @@ export function DateInput({
           <div
             ref={popoverRef}
             role="dialog"
-            aria-label="Pilih tanggal (MM-DD-YYYY)"
+            aria-label="Pilih tanggal (DD-MM-YYYY)"
             style={{
               position: 'fixed',
               top: popoverPos.top,
@@ -353,11 +353,11 @@ export function DateInput({
             }}
             className="w-[280px] rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden text-slate-800 select-none"
           >
-            {/* Header format MM-DD-YYYY */}
+            {/* Header format DD-MM-YYYY */}
             <div className="bg-gradient-to-r from-indigo-600 to-sky-600 px-3.5 py-2.5 text-white flex items-center justify-between gap-2">
               <div>
                 <div className="text-[10px] font-semibold uppercase tracking-wider text-indigo-100">
-                  Format MM-DD-YYYY
+                  Format DD-MM-YYYY
                 </div>
                 <div className="text-sm font-bold font-mono tabular-nums leading-tight mt-0.5">
                   {displayFromProp || placeholder}
@@ -445,7 +445,7 @@ export function DateInput({
                     type="button"
                     disabled={cellDisabled}
                     onClick={() => handleSelectDay(cell.iso)}
-                    title={isoToMMDDYYYY(cell.iso)}
+                    title={isoToDDMMYYYY(cell.iso)}
                     className={`h-8 w-full rounded-lg text-xs font-mono tabular-nums transition-colors ${
                       cellDisabled
                         ? 'text-slate-300 cursor-not-allowed'
@@ -472,7 +472,7 @@ export function DateInput({
                 onClick={() => handleSelectDay(todayIso)}
                 className="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-white border border-slate-200 text-indigo-700 hover:bg-indigo-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
               >
-                Hari Ini ({isoToMMDDYYYY(todayIso)})
+                Hari Ini ({isoToDDMMYYYY(todayIso)})
               </button>
               {!required && normalizedIso && (
                 <button
@@ -497,7 +497,7 @@ export function DateInput({
     <span
       ref={wrapperRef}
       className={wrapperClass}
-      data-date-format="MM-DD-YYYY"
+      data-date-format="DD-MM-YYYY"
     >
       {/* Hidden input untuk kompatibilitas submit form / name */}
       {name && <input type="hidden" name={name} value={normalizedIso} />}
@@ -513,7 +513,7 @@ export function DateInput({
         readOnly={readOnly}
         value={text}
         placeholder={placeholder}
-        title={title || 'Ketik atau klik kalender untuk memilih tanggal (MM-DD-YYYY)'}
+        title={title || 'Ketik atau klik kalender untuk memilih tanggal (DD-MM-YYYY)'}
         aria-label={ariaLabel}
         onFocus={() => setIsFocused(true)}
         onBlur={handleBlur}

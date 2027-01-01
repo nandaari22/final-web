@@ -1446,7 +1446,15 @@ export function UsersAdminView({
   const navPreviewTransparency = Math.max(1, Math.min(100, Math.round(navBgOpacityDraft)));
   const navPreviewBgOpacity = (100 - navPreviewTransparency) / 100;
   const resolvedNavPreviewBgUrl = resolveMediaAssetUrl(navBgUrlDraft);
-  const isNavPreviewDark = isDarkHexColor(navBgColorDraft);
+  const isNavPreviewDark = isDarkHexColor(navBgColorDraft) && navPreviewBgOpacity >= 0.45;
+  const appPreviewAnimOpacity = appBgColorDraft
+    ? appPreviewBgOpacity
+    : resolvedAppPreviewBgUrl
+    ? 1
+    : Math.max(0.28, appPreviewBgOpacity);
+  const navPreviewAnimOpacity = resolvedNavPreviewBgUrl
+    ? 1
+    : Math.max(0.25, navPreviewBgOpacity);
   const isNavBrandPreviewLight = navBrandScreenColorDraft
     ? !isDarkHexColor(navBrandScreenColorDraft)
     : false;
@@ -3298,32 +3306,40 @@ export function UsersAdminView({
                     )}
                   </div>
                 </div>
-                <div
-                  data-nfc-screen={appWhiteAnimDraft}
-                  data-abg-tinted={appBgColorDraft ? '1' : undefined}
-                  className="nfc-screen abg-anim-screen relative h-32 rounded-lg border border-slate-200 overflow-hidden flex items-center justify-center shadow-2xs"
-                  style={
-                    appBgColorDraft
-                      ? ({ '--abg-tint-color': appBgColorDraft } as React.CSSProperties)
-                      : undefined
-                  }
-                >
-                  <span className="nfc-grid" aria-hidden="true" />
-                  <span className="nfc-orb nfc-orb-a" aria-hidden="true" />
-                  <span className="nfc-orb nfc-orb-b" aria-hidden="true" />
-                  <span className="nfc-sheen" aria-hidden="true" />
+                <div className="relative h-32 rounded-lg border border-slate-200 bg-[#f8fafc] overflow-hidden flex items-center justify-center shadow-2xs">
+                  <div
+                    data-nfc-screen={appWhiteAnimDraft}
+                    data-abg-tinted={appBgColorDraft ? '1' : undefined}
+                    className="nfc-screen abg-anim-screen border-0 rounded-none shadow-none absolute inset-0 w-full h-full pointer-events-none"
+                    style={
+                      {
+                        opacity: appPreviewAnimOpacity,
+                        ...(appBgColorDraft ? { '--abg-tint-color': appBgColorDraft } : {}),
+                      } as React.CSSProperties
+                    }
+                  >
+                    <span className="nfc-grid" aria-hidden="true" />
+                    <span className="nfc-orb nfc-orb-a" aria-hidden="true" />
+                    <span className="nfc-orb nfc-orb-b" aria-hidden="true" />
+                    <span className="nfc-sheen" aria-hidden="true" />
+                  </div>
                   {resolvedAppPreviewBgUrl ? (
                     <img
                       src={resolvedAppPreviewBgUrl}
                       alt="Background semua tampilan"
-                      className="z-0 absolute inset-0 w-full h-full object-cover pointer-events-none"
+                      className="z-10 absolute inset-0 w-full h-full object-cover pointer-events-none"
                       style={{ opacity: appPreviewBgOpacity }}
                     />
                   ) : (
-                    <span className="relative z-10 text-[11px] text-slate-600 font-medium px-3 text-center">
-                      Latar animasi sejuk default (opsional: pilih atau unggah gambar)
+                    <span className="relative z-20 text-[11px] text-slate-700 font-medium px-3 text-center">
+                      {appBgColorDraft
+                        ? `Warna ${appBgColorDraft.toUpperCase()} · ${appPreviewTransparency}% Transparan`
+                        : 'Latar animasi sejuk default (opsional: pilih atau unggah gambar)'}
                     </span>
                   )}
+                  <span className="absolute top-2 right-2 z-20 px-1.5 py-0.5 rounded-md bg-white/90 border border-slate-200/90 text-[9.5px] font-mono font-bold text-slate-700 shadow-2xs">
+                    {appPreviewTransparency}% Transparan · {100 - appPreviewTransparency}% Jelas
+                  </span>
                 </div>
 
                 <div className="rounded-lg bg-white/95 border border-sky-200/80 p-2.5 space-y-1.5">
@@ -4324,24 +4340,41 @@ export function UsersAdminView({
                     )}
                   </div>
                 </div>
-                <div
-                  data-nfc-screen={navWhiteAnimDraft}
-                  className="nfc-screen relative h-28 rounded-lg border border-slate-200 overflow-hidden flex items-center justify-center"
-                >
-                  <span className="nfc-grid" aria-hidden="true" />
-                  <span className="nfc-orb nfc-orb-a" aria-hidden="true" />
-                  <span className="nfc-orb nfc-orb-b" aria-hidden="true" />
-                  <span className="nfc-sheen" aria-hidden="true" />
+                <div className="relative h-28 rounded-lg border border-slate-200 bg-white overflow-hidden flex items-center justify-center">
+                  {!navBgColorDraft && (
+                    <div
+                      data-nfc-screen={navWhiteAnimDraft}
+                      className="nfc-screen border-0 rounded-none shadow-none absolute inset-0 w-full h-full pointer-events-none"
+                      style={{ opacity: navPreviewAnimOpacity }}
+                    >
+                      <span className="nfc-grid" aria-hidden="true" />
+                      <span className="nfc-orb nfc-orb-a" aria-hidden="true" />
+                      <span className="nfc-orb nfc-orb-b" aria-hidden="true" />
+                      <span className="nfc-sheen" aria-hidden="true" />
+                    </div>
+                  )}
+                  {navBgColorDraft && (
+                    <div
+                      className="absolute inset-0 w-full h-full pointer-events-none"
+                      style={{ backgroundColor: navBgColorDraft, opacity: navPreviewBgOpacity }}
+                    />
+                  )}
                   {resolvedNavPreviewBgUrl ? (
                     <img
                       src={resolvedNavPreviewBgUrl}
                       alt="Gambar latar menu navigasi"
-                      className="relative z-10 w-full h-full object-cover"
+                      className="absolute inset-0 z-10 w-full h-full object-cover pointer-events-none"
                       style={{ opacity: navPreviewBgOpacity }}
                     />
                   ) : (
-                    <span className="relative z-10 text-[11px] text-slate-600 font-medium px-3 text-center">
-                      Latar animasi putih default (opsional: pilih atau unggah gambar)
+                    <span
+                      className={`relative z-20 text-[11px] font-medium px-3 text-center ${
+                        isNavPreviewDark ? 'text-white' : 'text-slate-700'
+                      }`}
+                    >
+                      {navBgColorDraft
+                        ? `Warna ${navBgColorDraft.toUpperCase()} · ${navPreviewTransparency}% Transparan`
+                        : 'Latar animasi putih default (opsional: pilih atau unggah gambar)'}
                     </span>
                   )}
                 </div>
@@ -4436,9 +4469,6 @@ export function UsersAdminView({
                     data-nav-dark={isNavPreviewDark ? '1' : undefined}
                     style={
                       {
-                        ...(navBgColorDraft
-                          ? { backgroundColor: navBgColorDraft, backgroundImage: 'none' }
-                          : {}),
                         ...(navIconColorDraft ? { '--nav-icon-color': navIconColorDraft } : {}),
                         ...(navHoverColorDraft ? { '--nav-hover-color': navHoverColorDraft } : {}),
                         ...(navActiveFontDraft && !navActiveFontDraft.startsWith('grad-')
@@ -4449,14 +4479,13 @@ export function UsersAdminView({
                           : {}),
                       } as React.CSSProperties
                     }
-                    className={`nav-preview-screen relative w-full max-w-sm sm:max-w-md rounded-xl ${
-                      navBgColorDraft ? '' : 'bg-white'
-                    } border border-indigo-100 overflow-hidden p-3 flex flex-col gap-2 shadow-sm`}
+                    className="nav-preview-screen relative w-full max-w-sm sm:max-w-md rounded-xl bg-white border border-indigo-100 overflow-hidden p-3 flex flex-col gap-2 shadow-sm"
                   >
                     {!navBgColorDraft && (
                       <div
                         data-nfc-screen={navWhiteAnimDraft}
                         className="nfc-screen border-0 rounded-none shadow-none absolute inset-0 w-full h-full pointer-events-none"
+                        style={{ opacity: navPreviewAnimOpacity }}
                       >
                         <span className="nfc-grid" aria-hidden="true" />
                         <span className="nfc-orb nfc-orb-a" aria-hidden="true" />
@@ -4464,16 +4493,22 @@ export function UsersAdminView({
                         <span className="nfc-sheen" aria-hidden="true" />
                       </div>
                     )}
+                    {navBgColorDraft && (
+                      <div
+                        className="absolute inset-0 w-full h-full pointer-events-none"
+                        style={{ backgroundColor: navBgColorDraft, opacity: navPreviewBgOpacity }}
+                      />
+                    )}
                     {resolvedNavPreviewBgUrl && (
                       <img
                         src={resolvedNavPreviewBgUrl}
                         alt="Pratinjau menu navigasi"
-                        className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+                        className="absolute inset-0 z-[1] w-full h-full object-cover pointer-events-none"
                         style={{ opacity: navPreviewBgOpacity }}
                       />
                     )}
                     {appIconAnimDraft !== 'none' && (
-                      <div className="absolute inset-0 pointer-events-none overflow-hidden opacity-[0.16]">
+                      <div className="absolute inset-0 z-[2] pointer-events-none overflow-hidden opacity-[0.16]">
                         <GraduationCap
                           className={`absolute bottom-3 right-3 w-8 h-8 text-indigo-500 app-icon-anim-${appIconAnimDraft}`}
                         />

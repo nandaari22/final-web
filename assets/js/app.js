@@ -35,13 +35,13 @@ window.SKSD = {
     const s = String(raw).trim();
     if (!s || s === '—' || s === '-') return s || '—';
     const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
-    if (m) return `${m[2]}-${m[3]}-${m[1]}`;
+    if (m) return `${m[3]}-${m[2]}-${m[1]}`;
     const d = new Date(s);
     if (!Number.isNaN(d.getTime())) {
       const dd = String(d.getDate()).padStart(2, '0');
       const mm = String(d.getMonth() + 1).padStart(2, '0');
       const yyyy = d.getFullYear();
-      return `${mm}-${dd}-${yyyy}`;
+      return `${dd}-${mm}-${yyyy}`;
     }
     return s;
   },
@@ -52,8 +52,8 @@ window.SKSD = {
     if (!s || s === '—' || s === '-') return s || '—';
     const m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/);
     if (m) {
-      const mdy = `${m[2]}-${m[3]}-${m[1]}`;
-      return m[4] && m[5] ? `${mdy} ${m[4]}:${m[5]}` : mdy;
+      const dmy = `${m[3]}-${m[2]}-${m[1]}`;
+      return m[4] && m[5] ? `${dmy} ${m[4]}:${m[5]}` : dmy;
     }
     const d = new Date(s);
     if (!Number.isNaN(d.getTime())) {
@@ -62,7 +62,7 @@ window.SKSD = {
       const yyyy = d.getFullYear();
       const hh = String(d.getHours()).padStart(2, '0');
       const mi = String(d.getMinutes()).padStart(2, '0');
-      return `${mm}-${dd}-${yyyy} ${hh}:${mi}`;
+      return `${dd}-${mm}-${yyyy} ${hh}:${mi}`;
     }
     return s;
   },
@@ -724,25 +724,25 @@ window.SKSD = {
     }
   },
 
-  initDateInputsMMDDYYYY() {
-    const formatIsoToMdy = (iso) => {
+  initDateInputsDDMMYYYY() {
+    const formatIsoToDmy = (iso) => {
       const m = String(iso || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
-      return m ? `${m[2]}-${m[3]}-${m[1]}` : '';
+      return m ? `${m[3]}-${m[2]}-${m[1]}` : '';
     };
 
     const enhance = (input) => {
-      if (!input || input.dataset.sksdDateMdy === '1') return;
-      if (input.closest('[data-date-format="MM-DD-YYYY"]')) return;
-      input.dataset.sksdDateMdy = '1';
-      input.setAttribute('lang', 'en-US');
-      input.setAttribute('data-date-format', 'MM-DD-YYYY');
+      if (!input || input.dataset.sksdDateDmy === '1') return;
+      if (input.closest('[data-date-format="DD-MM-YYYY"]')) return;
+      input.dataset.sksdDateDmy = '1';
+      input.setAttribute('lang', 'id-ID');
+      input.setAttribute('data-date-format', 'DD-MM-YYYY');
 
       const parent = input.parentNode;
       if (!parent) return;
 
       const wrap = document.createElement('span');
       wrap.className = 'relative inline-flex items-center align-middle max-w-full min-w-[140px]';
-      wrap.setAttribute('data-date-format', 'MM-DD-YYYY');
+      wrap.setAttribute('data-date-format', 'DD-MM-YYYY');
       if (input.classList.contains('w-full')) {
         wrap.classList.add('w-full');
       }
@@ -761,12 +761,12 @@ window.SKSD = {
       icon.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2" ry="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></svg>';
 
       const syncLabel = () => {
-        const formatted = formatIsoToMdy(input.value);
+        const formatted = formatIsoToDmy(input.value);
         if (formatted) {
           textSpan.textContent = formatted;
           textSpan.classList.remove('text-slate-400');
         } else {
-          textSpan.textContent = 'MM-DD-YYYY';
+          textSpan.textContent = 'DD-MM-YYYY';
           textSpan.classList.add('text-slate-400');
         }
       };
@@ -777,7 +777,7 @@ window.SKSD = {
       wrap.appendChild(icon);
 
       input.className = 'peer absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-not-allowed z-10';
-      input.title = input.title || 'Klik untuk memilih tanggal (MM-DD-YYYY)';
+      input.title = input.title || 'Klik untuk memilih tanggal (DD-MM-YYYY)';
 
       input.addEventListener('change', syncLabel);
       input.addEventListener('input', syncLabel);

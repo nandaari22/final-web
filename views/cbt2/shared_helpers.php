@@ -2028,17 +2028,17 @@ if (!function_exists('cbt2StorePath')) {
             return '-';
         }
         if (preg_match('/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/', $raw, $m)) {
-            $mdy = "{$m[2]}-{$m[3]}-{$m[1]}";
+            $dmy = "{$m[3]}-{$m[2]}-{$m[1]}";
             if (isset($m[4], $m[5]) && $m[4] !== '' && $m[5] !== '') {
-                return $mdy . ' ' . $m[4] . ':' . $m[5];
+                return $dmy . ' ' . $m[4] . ':' . $m[5];
             }
-            return $mdy;
+            return $dmy;
         }
         $ts = strtotime($raw);
         if ($ts === false) {
             return $raw;
         }
-        return date('m-d-Y', $ts);
+        return date('d-m-Y', $ts);
     }
 
     function cbt2RenderHero(string $title, string $subtitle, string $badge, string $gradientClass = 'from-teal-700 via-emerald-700 to-cyan-600', string $rightHtml = '', string $icon = ''): string

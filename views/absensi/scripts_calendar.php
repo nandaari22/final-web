@@ -19,7 +19,7 @@ function formatFullIndoDate(dateStr) {
     return window.SKSD.formatDateDmy(dateStr);
   }
   const m = String(dateStr).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
-  return m ? `${m[2]}-${m[3]}-${m[1]}` : String(dateStr);
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : String(dateStr);
 }
 
 function getCalHolidayMap() {
