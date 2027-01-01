@@ -2507,6 +2507,197 @@ function sksdCbt2MysqlFinishExam(int $idSiswa, int $idJadwal, array $durUpdate, 
     }
 }
 
+function sksdCbt2MysqlStartExam(
+    int $idSiswa,
+    int $idJadwal,
+    bool $isUlang,
+    array $durasiPayload,
+    array $newSoalSiswaRows,
+    ?array $logRow = null,
+    ?array $tokenRow = null
+): array {
+    if (Database::isJsonMode()) {
+        return ['handled' => false];
+    }
+    $pdo = Database::getConnection();
+    sksdEnsureCbt2Tables($pdo);
+    $schemas = sksdCbt2TableSchemas();
+    $nullableMap = sksdCbt2NullableColumns();
+    $startedTx = false;
+    if (!$pdo->inTransaction()) {
+        $pdo->beginTransaction();
+        $startedTx = true;
+    }
+
+    $castRow = static function (array $row, array $colMap, array $nullableCols): array {
+        $out = [];
+        foreach ($colMap as $col => $type) {
+            if (!array_key_exists($col, $row)) {
+                $out[$col] = !empty($nullableCols[$col]) ? null : ($type === 'double' ? 0 : '');
+                continue;
+            }
+            $val = $row[$col];
+            if ($val === null && !empty($nullableCols[$col])) {
+                $out[$col] = null;
+            } elseif ($type === 'double') {
+                if (is_numeric($val)) {
+                    $f = (float)$val;
+                    $out[$col] = ((float)((int)$f) === $f) ? (int)$f : $f;
+                } else {
+                    $out[$col] = 0;
+                }
+            } else {
+                $out[$col] = (string)$val;
+            }
+        }
+        return $out;
+    };
+
+    try {
+        $dStmt = $pdo->prepare("SELECT * FROM `cbt2_cbt_durasi_siswa` WHERE `id_siswa` = ? AND `id_jadwal` = ? ORDER BY `id_durasi` ASC FOR UPDATE");
+        $dStmt->execute([$idSiswa, $idJadwal]);
+        $existingDurs = $dStmt->fetchAll(PDO::FETCH_ASSOC);
+        $dStmt->closeCursor();
+
+        $existingDur = count($existingDurs) > 0 ? $existingDurs[0] : null;
+        if ($existingDur !== null && (int)($existingDur['status'] ?? 0) === 2) {
+            if (!$isUlang) {
+                if ($startedTx && $pdo->inTransaction()) {
+                    $pdo->commit();
+                }
+                return [
+                    'handled' => true,
+                    'alreadyFinished' => true,
+                    'durasi' => $castRow($existingDur, $schemas['cbt_durasi_siswa'], $nullableMap['cbt_durasi_siswa'] ?? []),
+                    'soal_siswa' => [],
+                ];
+            }
+            $delDur = $pdo->prepare("DELETE FROM `cbt2_cbt_durasi_siswa` WHERE `id_siswa` = ? AND `id_jadwal` = ?");
+            $delDur->execute([$idSiswa, $idJadwal]);
+            $delSs = $pdo->prepare("DELETE FROM `cbt2_cbt_soal_siswa` WHERE `id_siswa` = ? AND `id_jadwal` = ?");
+            $delSs->execute([$idSiswa, $idJadwal]);
+            $existingDur = null;
+        }
+
+        $dCols = array_keys($schemas['cbt_durasi_siswa']);
+        if ($existingDur === null) {
+            $maxD = (int)$pdo->query("SELECT COALESCE(MAX(`id_durasi`), 0) FROM `cbt2_cbt_durasi_siswa`")->fetchColumn();
+            $durasiPayload['id_durasi'] = $maxD + 1;
+            $colSql = implode(', ', array_map(static fn (string $c): string => "`{$c}`", $dCols));
+            $place = implode(', ', array_fill(0, count($dCols), '?'));
+            $insDur = $pdo->prepare("INSERT INTO `cbt2_cbt_durasi_siswa` ({$colSql}) VALUES ({$place})");
+            $dVals = [];
+            foreach ($dCols as $c) {
+                $v = $durasiPayload[$c] ?? null;
+                if ($v === null && !empty($nullableMap['cbt_durasi_siswa'][$c])) {
+                    $dVals[] = null;
+                } elseif ($schemas['cbt_durasi_siswa'][$c] === 'double') {
+                    $dVals[] = is_numeric($v) ? (float)$v : 0;
+                } else {
+                    $dVals[] = $v === null ? '' : (string)$v;
+                }
+            }
+            $insDur->execute($dVals);
+            $finalDurasi = $castRow($durasiPayload, $schemas['cbt_durasi_siswa'], $nullableMap['cbt_durasi_siswa'] ?? []);
+        } else {
+            $nextMulai = trim((string)($existingDur['mulai'] ?? '')) !== ''
+                ? (string)$existingDur['mulai']
+                : (string)($durasiPayload['mulai'] ?? date('Y-m-d H:i:s'));
+            $nextSessionId = (string)($durasiPayload['exam_session_id'] ?? '');
+            $updDur = $pdo->prepare(
+                "UPDATE `cbt2_cbt_durasi_siswa`
+                 SET `status` = 1, `mulai` = ?, `exam_session_id` = ?, `hidden_since_ms` = NULL,
+                     `auto_finish_reason` = '', `reset` = 0
+                 WHERE `id_siswa` = ? AND `id_jadwal` = ?"
+            );
+            $updDur->execute([$nextMulai, $nextSessionId, $idSiswa, $idJadwal]);
+            $existingDur['status'] = 1;
+            $existingDur['mulai'] = $nextMulai;
+            $existingDur['exam_session_id'] = $nextSessionId;
+            $existingDur['hidden_since_ms'] = null;
+            $existingDur['auto_finish_reason'] = '';
+            $existingDur['reset'] = 0;
+            $finalDurasi = $castRow($existingDur, $schemas['cbt_durasi_siswa'], $nullableMap['cbt_durasi_siswa'] ?? []);
+        }
+
+        $sStmt = $pdo->prepare("SELECT * FROM `cbt2_cbt_soal_siswa` WHERE `id_siswa` = ? AND `id_jadwal` = ? ORDER BY `no_soal_alias` ASC FOR UPDATE");
+        $sStmt->execute([$idSiswa, $idJadwal]);
+        $existingSoals = $sStmt->fetchAll(PDO::FETCH_ASSOC);
+        $sStmt->closeCursor();
+
+        $ssCols = array_keys($schemas['cbt_soal_siswa']);
+        if (count($existingSoals) === 0 && count($newSoalSiswaRows) > 0) {
+            $colSql = implode(', ', array_map(static fn (string $c): string => "`{$c}`", $ssCols));
+            $place = implode(', ', array_fill(0, count($ssCols), '?'));
+            $insSs = $pdo->prepare("INSERT INTO `cbt2_cbt_soal_siswa` ({$colSql}) VALUES ({$place})");
+            $finalSoals = [];
+            foreach ($newSoalSiswaRows as $ssRow) {
+                $sVals = [];
+                foreach ($ssCols as $c) {
+                    $v = $ssRow[$c] ?? null;
+                    if ($schemas['cbt_soal_siswa'][$c] === 'double') {
+                        $sVals[] = is_numeric($v) ? (float)$v : 0;
+                    } else {
+                        $sVals[] = $v === null ? '' : (string)$v;
+                    }
+                }
+                $insSs->execute($sVals);
+                $finalSoals[] = $castRow($ssRow, $schemas['cbt_soal_siswa'], []);
+            }
+        } else {
+            $finalSoals = [];
+            foreach ($existingSoals as $er) {
+                $finalSoals[] = $castRow($er, $schemas['cbt_soal_siswa'], []);
+            }
+        }
+
+        if (is_array($logRow)) {
+            $maxL = (int)$pdo->query("SELECT COALESCE(MAX(`id_log`), 0) FROM `cbt2_log_ujian`")->fetchColumn();
+            $logRow['id_log'] = $maxL + 1;
+            $lCols = array_keys($schemas['log_ujian']);
+            $colSql = implode(', ', array_map(static fn (string $c): string => "`{$c}`", $lCols));
+            $place = implode(', ', array_fill(0, count($lCols), '?'));
+            $lIns = $pdo->prepare("INSERT INTO `cbt2_log_ujian` ({$colSql}) VALUES ({$place})");
+            $lVals = [];
+            foreach ($lCols as $c) {
+                $v = $logRow[$c] ?? null;
+                $lVals[] = $schemas['log_ujian'][$c] === 'double'
+                    ? (is_numeric($v) ? (float)$v : 0)
+                    : ($v === null ? '' : (string)$v);
+            }
+            $lIns->execute($lVals);
+            $pdo->exec("DELETE FROM `cbt2_log_ujian` WHERE `id_log` <= " . max(0, $maxL + 1 - 500));
+        }
+
+        if (is_array($tokenRow) && isset($tokenRow['token'])) {
+            $tChk = $pdo->query("SELECT COUNT(*) FROM `cbt2_cbt_token`")->fetchColumn();
+            if ((int)$tChk > 0) {
+                $tUpd = $pdo->prepare("UPDATE `cbt2_cbt_token` SET `token` = ?, `updated` = ?, `updated_ms` = ?");
+                $tUpd->execute([
+                    (string)($tokenRow['token'] ?? ''),
+                    (string)($tokenRow['updated'] ?? date('Y-m-d H:i:s')),
+                    is_numeric($tokenRow['updated_ms'] ?? null) ? (float)$tokenRow['updated_ms'] : (float)round(microtime(true) * 1000),
+                ]);
+            }
+        }
+
+        if ($startedTx && $pdo->inTransaction()) {
+            $pdo->commit();
+        }
+        return [
+            'handled' => true,
+            'alreadyFinished' => false,
+            'durasi' => $finalDurasi,
+            'soal_siswa' => $finalSoals,
+        ];
+    } catch (Throwable $e) {
+        if ($startedTx && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
+}
+
 function sksdReadCbt2RawJsonFile(?string $customPath = null): ?array
 {
     $path = sksdCbt2StorePath($customPath);

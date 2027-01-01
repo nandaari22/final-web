@@ -1584,6 +1584,11 @@ $staffStudentsPicker = $cbtStudentPayload['students'] ?? [];
         examState.finishing = false;
         examState.examEndMs = Date.now() + (Math.max(1, examState.remainingSec) * 1000);
         startExamTimer();
+        const cfBtn = document.getElementById('cbtConfirmFinishBtn');
+        if (cfBtn) {
+          cfBtn.disabled = false;
+          cfBtn.textContent = 'Ya, Selesai';
+        }
         throw err;
       }
     }
@@ -1811,6 +1816,7 @@ $staffStudentsPicker = $cbtStudentPayload['students'] ?? [];
       '<div class="bg-slate-50 border border-slate-200 p-3 rounded-xl flex justify-between items-center"><span class="text-slate-600">Belum</span><strong class="text-slate-900 text-sm">' + (stats.total - stats.answered) + '</strong></div>' +
       '</div>' +
       (stats.ragu > 0 ? '<div class="text-xs text-amber-900 bg-amber-50 border border-amber-200 p-3 rounded-xl font-medium">Masih ada ' + stats.ragu + ' soal yang ditandai ragu-ragu.</div>' : '') +
+      '<div id="cbtConfirmFinishErr" class="hidden text-xs text-rose-700 bg-rose-50 border border-rose-200 p-3 rounded-xl font-medium leading-relaxed"></div>' +
       '</div>' +
       '<div class="px-6 py-4 bg-slate-50/80 border-t border-slate-100 flex justify-end gap-2.5">' +
       '<button type="button" id="cbtCancelFinish" class="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-200/70 rounded-xl transition-colors cursor-pointer">Batal</button>' +
@@ -1920,8 +1926,7 @@ $staffStudentsPicker = $cbtStudentPayload['students'] ?? [];
     if (mFinishBtn) mFinishBtn.onclick = () => {
       examState.mobilePauseState = null;
       syncMobilePauseModalDomPhp();
-      const fm = document.getElementById('cbtConfirmFinishModal');
-      if (fm) { fm.classList.remove('hidden'); fm.classList.add('flex'); }
+      openFinish();
     };
     const tg = document.getElementById('cbtToggleGrid');
     if (tg) tg.onclick = () => { examState.showGrid = !examState.showGrid; renderExamItem(true); };
@@ -1950,6 +1955,16 @@ $staffStudentsPicker = $cbtStudentPayload['students'] ?? [];
     };
 
     const openFinish = () => {
+      const cfBtn = document.getElementById('cbtConfirmFinishBtn');
+      if (cfBtn) {
+        cfBtn.disabled = false;
+        cfBtn.textContent = 'Ya, Selesai';
+      }
+      const cfErr = document.getElementById('cbtConfirmFinishErr');
+      if (cfErr) {
+        cfErr.classList.add('hidden');
+        cfErr.textContent = '';
+      }
       const m = document.getElementById('cbtConfirmFinishModal');
       if (m) {
         m.classList.remove('hidden');
@@ -1969,10 +1984,26 @@ $staffStudentsPicker = $cbtStudentPayload['students'] ?? [];
       }
     };
     const confirmFin = document.getElementById('cbtConfirmFinishBtn');
-    if (confirmFin) confirmFin.onclick = () => {
+    if (confirmFin) confirmFin.onclick = async () => {
+      const cfErr = document.getElementById('cbtConfirmFinishErr');
+      if (cfErr) {
+        cfErr.classList.add('hidden');
+        cfErr.textContent = '';
+      }
       confirmFin.disabled = true;
       confirmFin.textContent = 'Menyimpan...';
-      void submitFinishExam('');
+      try {
+        await submitFinishExam('');
+      } catch (err) {
+        confirmFin.disabled = false;
+        confirmFin.textContent = 'Ya, Selesai';
+        const msg = (err && err.message) ? err.message : 'Koneksi ke server terputus.';
+        if (cfErr) {
+          cfErr.textContent = 'Gagal mengirim hasil ke server: ' + msg + '. Periksa koneksi Anda lalu klik Ya, Selesai lagi.';
+          cfErr.classList.remove('hidden');
+        }
+        C.cbtFlash('Gagal menyelesaikan ujian: ' + msg, 'error');
+      }
     };
   }
 

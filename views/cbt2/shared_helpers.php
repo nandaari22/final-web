@@ -1704,6 +1704,7 @@ if (!function_exists('cbt2StorePath')) {
     function cbt2EnforceExamGuards(array &$db, int $idSiswa, string $tabId, int $targetJadwalId = 0): ?array
     {
         $triggered = null;
+        $finishedRecords = [];
         if (!is_array($db['cbt_durasi_siswa'] ?? null)) {
             return null;
         }
@@ -1719,13 +1720,18 @@ if (!function_exists('cbt2StorePath')) {
             $existingTab = trim((string)($d['exam_session_id'] ?? ''));
             if ($existingTab !== '' && $tabId !== '' && $existingTab !== $tabId) {
                 $reason = 'Terdeteksi berpindah ke browser atau tab baru saat ujian berlangsung. Ujian dianggap selesai.';
-                cbt2AutoFinishDurasi($db, $d, $reason);
+                $autoRes = cbt2AutoFinishDurasi($db, $d, $reason);
+                $autoRes['log'] = $db['log_ujian'][0] ?? null;
+                $finishedRecords[] = $autoRes;
                 if ($targetJadwalId === 0 || (int)($d['id_jadwal'] ?? 0) === $targetJadwalId) {
                     $triggered = ['durasi' => $d, 'reason' => $reason];
                 }
             }
         }
         unset($d);
+        if ($triggered !== null) {
+            $triggered['finished_records'] = $finishedRecords;
+        }
         return $triggered;
     }
 

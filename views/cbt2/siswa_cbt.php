@@ -446,6 +446,7 @@ $cardGradients = [
               </p>
             </div>
           </div>
+          <div id="cbt2FinishError" class="hidden text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2 leading-relaxed font-medium"></div>
           <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
             <button type="button" id="cbt2FinishCancelBtn" class="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer">Kembali Mengerjakan</button>
             <button type="button" id="cbt2FinishConfirmBtn" class="px-4 py-2 text-xs font-bold text-white bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 rounded-xl cursor-pointer shadow-xs">Ya, Selesai Ujian</button>
@@ -2181,6 +2182,18 @@ $cardGradients = [
             if (!reason) {
               finishing = false;
               started = true;
+              if (!queueFlushHandle) {
+                queueFlushHandle = setInterval(function () {
+                  if (started && !finishing && Object.keys(loadPendingQueue()).length > 0 && navigator.onLine !== false) {
+                    flushPendingQueue();
+                  }
+                }, 8000);
+              }
+              var finConfirmBtn = document.getElementById('cbt2FinishConfirmBtn');
+              if (finConfirmBtn) {
+                finConfirmBtn.disabled = false;
+                finConfirmBtn.textContent = 'Ya, Selesai Ujian';
+              }
               updateSyncStatusBadge();
               throw err;
             }
@@ -2190,6 +2203,16 @@ $cardGradients = [
 
         function requestFinishConfirm() {
           if (!started) return;
+          var btnConfirm = document.getElementById('cbt2FinishConfirmBtn');
+          if (btnConfirm) {
+            btnConfirm.disabled = false;
+            btnConfirm.textContent = 'Ya, Selesai Ujian';
+          }
+          var finErr = document.getElementById('cbt2FinishError');
+          if (finErr) {
+            finErr.classList.add('hidden');
+            finErr.textContent = '';
+          }
           var answered = items.filter(isAnswered).length;
           var statsEl = document.getElementById('cbt2FinishConfirmStats');
           if (statsEl) {
@@ -2293,11 +2316,29 @@ $cardGradients = [
         document.getElementById('cbt2FinishCancelBtn').addEventListener('click', closeFinishConfirm);
         document.getElementById('cbt2FinishConfirmBtn').addEventListener('click', function () {
           var btnConfirm = document.getElementById('cbt2FinishConfirmBtn');
+          var finErr = document.getElementById('cbt2FinishError');
+          if (finErr) {
+            finErr.classList.add('hidden');
+            finErr.textContent = '';
+          }
           if (btnConfirm) {
             btnConfirm.disabled = true;
             btnConfirm.textContent = 'Menyimpan...';
           }
-          submitFinishExam('');
+          var p = submitFinishExam('');
+          if (p && typeof p.catch === 'function') {
+            p.catch(function (err) {
+              if (btnConfirm) {
+                btnConfirm.disabled = false;
+                btnConfirm.textContent = 'Ya, Selesai Ujian';
+              }
+              if (finErr) {
+                var msg = err && err.message ? err.message : 'Koneksi ke server terputus.';
+                finErr.textContent = 'Gagal mengirim hasil ke server: ' + msg + '. Periksa koneksi Anda lalu klik "Ya, Selesai Ujian" lagi.';
+                finErr.classList.remove('hidden');
+              }
+            });
+          }
         });
         document.getElementById('cbt2GuardClose').addEventListener('click', function () {
           if (guardBannerTimer) {
