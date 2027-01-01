@@ -234,12 +234,31 @@ if (!function_exists('cbt2StorePath')) {
                     if ($hasData) {
                         return cbt2MergeDefaults($fromMysql);
                     }
+                    // Hanya inisialisasi default jika tidak ada file JSON cadangan
+                    $fallbackPath = cbt2StorePath();
+                    if (is_file($fallbackPath)) {
+                        $rawFb = @file_get_contents($fallbackPath);
+                        $decFb = is_string($rawFb) ? json_decode($rawFb, true) : null;
+                        if (is_array($decFb)) {
+                            return cbt2MergeDefaults($decFb);
+                        }
+                    }
                     $fresh = cbt2DefaultDb();
                     cbt2SaveDb($fresh);
                     return $fresh;
                 }
             } catch (Throwable $e) {
-                // Fallback ke JSON bila koneksi MySQL gagal
+                error_log('[CBT2] MySQL read error: ' . $e->getMessage());
+                // Baca JSON cadangan tanpa menimpa MySQL dengan data kosong
+                $fallbackPath = cbt2StorePath();
+                if (is_file($fallbackPath)) {
+                    $rawFb = @file_get_contents($fallbackPath);
+                    $decFb = is_string($rawFb) ? json_decode($rawFb, true) : null;
+                    if (is_array($decFb)) {
+                        return cbt2MergeDefaults($decFb);
+                    }
+                }
+                throw new RuntimeException('Koneksi database MySQL CBT 2 sedang bermasalah. Silakan coba lagi.', 0, $e);
             }
         }
         $path = cbt2StorePath();
@@ -1748,8 +1767,8 @@ if (!function_exists('cbt2StorePath')) {
 
     function cbt2SaveDb(array $db): bool
     {
-        $mysqlOk = true;
-        if (class_exists('Database') && !Database::isJsonMode()) {
+        $isJson = !class_exists('Database') || Database::isJsonMode();
+        if (!$isJson) {
             try {
                 if (!function_exists('sksdWriteCbt2ToMysql') && is_file(__DIR__ . '/../../includes/trash_backup.php')) {
                     require_once __DIR__ . '/../../includes/trash_backup.php';
@@ -1759,7 +1778,8 @@ if (!function_exists('cbt2StorePath')) {
                     sksdWriteCbt2ToMysql($pdo, $db);
                 }
             } catch (Throwable $e) {
-                $mysqlOk = false;
+                error_log('[CBT2] MySQL write error: ' . $e->getMessage());
+                return false;
             }
         }
         $path = cbt2StorePath();
@@ -1769,15 +1789,24 @@ if (!function_exists('cbt2StorePath')) {
         }
         $json = json_encode($db, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         if ($json === false) {
-            return $mysqlOk;
+            return !$isJson;
         }
         $pid = function_exists('getmypid') ? (string)@getmypid() : (string)mt_rand(1000, 9999);
-        $tmp = $path . '.tmp.' . $pid;
+        try {
+            $rand = bin2hex(random_bytes(4));
+        } catch (Throwable $e) {
+            $rand = (string)mt_rand(100000, 999999);
+        }
+        $tmp = $path . '.tmp.' . $pid . '.' . $rand;
         if (@file_put_contents($tmp, $json, LOCK_EX) === false) {
-            return $mysqlOk;
+            return !$isJson;
         }
         $jsonOk = @rename($tmp, $path);
-        return $mysqlOk || $jsonOk;
+        if (!$jsonOk) {
+            @unlink($tmp);
+            $jsonOk = @file_put_contents($path, $json, LOCK_EX) !== false;
+        }
+        return !$isJson ? true : $jsonOk;
     }
 
     function cbt2ActiveTp(array $db): array

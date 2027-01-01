@@ -22,6 +22,7 @@ $cbtTabFiles = [
     'daftar-tesbaru' => __DIR__ . '/cbt/tab_setting_ujian.php',
     'daftar-peserta' => __DIR__ . '/cbt/tab_status_peserta.php',
     'analisa' => __DIR__ . '/cbt/tab_analisa.php',
+    'tugas' => __DIR__ . '/cbt/tab_tugas.php',
 ];
 
 if (!isset($cbtTabFiles[$cbtActiveSection])) {

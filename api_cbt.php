@@ -32,16 +32,28 @@ function cbtVerifySameOriginForMutation(): void
     if (!in_array($method, ['POST', 'PUT', 'PATCH', 'DELETE'], true)) {
         return;
     }
-    $origin = trim((string)($_SERVER['HTTP_ORIGIN'] ?? ''));
-    if ($origin === '') {
-        return;
+    $secFetchSite = strtolower(trim((string)($_SERVER['HTTP_SEC_FETCH_SITE'] ?? '')));
+    if ($secFetchSite === 'cross-site') {
+        cbtRespond(['error' => 'Permintaan lintas situs (cross-site) tidak diizinkan.'], 403);
     }
-    $originHost = strtolower((string)(parse_url($origin, PHP_URL_HOST) ?? ''));
     $reqHostRaw = trim((string)($_SERVER['HTTP_X_FORWARDED_HOST'] ?? ($_SERVER['HTTP_HOST'] ?? '')));
     $reqHostParts = explode(',', $reqHostRaw);
     $reqHost = strtolower(trim((string)(parse_url('http://' . trim($reqHostParts[0]), PHP_URL_HOST) ?? '')));
-    if ($originHost !== '' && $reqHost !== '' && $originHost !== $reqHost) {
-        cbtRespond(['error' => 'Permintaan lintas domain (Origin) tidak diizinkan.'], 403);
+
+    $origin = trim((string)($_SERVER['HTTP_ORIGIN'] ?? ''));
+    if ($origin !== '') {
+        $originHost = strtolower((string)(parse_url($origin, PHP_URL_HOST) ?? ''));
+        if ($originHost !== '' && $reqHost !== '' && $originHost !== $reqHost) {
+            cbtRespond(['error' => 'Permintaan lintas domain (Origin) tidak diizinkan.'], 403);
+        }
+        return;
+    }
+    $referer = trim((string)($_SERVER['HTTP_REFERER'] ?? ''));
+    if ($referer !== '') {
+        $refHost = strtolower((string)(parse_url($referer, PHP_URL_HOST) ?? ''));
+        if ($refHost !== '' && $reqHost !== '' && $refHost !== $reqHost) {
+            cbtRespond(['error' => 'Permintaan lintas domain (Referer) tidak diizinkan.'], 403);
+        }
     }
 }
 
@@ -90,6 +102,10 @@ if ($userRole === 'sekretaris' && function_exists('isMenuAllowed')) {
 $isAdmin = ($userRole === 'admin');
 $isStaff = in_array($userRole, ['admin', 'guru'], true) || $hasSekretarisCbtManage;
 $canAccessGameMedia = $isStaff || ($userRole === 'siswa' && function_exists('isMenuAllowed') && isMenuAllowed($user, 'ujian-cbt-upl-filesoal'));
+// Lepas session lock agar request paralel (heartbeat, simpan jawaban, ragu-ragu) tidak saling mengantre
+if (session_status() === PHP_SESSION_ACTIVE) {
+    @session_write_close();
+}
 $cbtActorName = trim((string)($user['name'] ?? ($user['username'] ?? $userRole))) ?: 'Admin';
 $cbtArchive = static function (string $categoryLabel, string $title, string $detail, array $tables) use ($cbtActorName): void {
     $cleanTables = [];
@@ -173,19 +189,51 @@ switch ($action) {
     case 'exam_heartbeat':
         $nomerUjian = cbtEnforceStudentOwnership($db, $user, $isStaff, (string)($body['nomerUjian'] ?? ''));
         $token = strtoupper(trim((string)($body['token'] ?? '')));
-        $sisaWaktu = trim((string)($body['sisaWaktu'] ?? ''));
-        foreach ($db['cbt_siswa_ujian'] as &$su) {
-            if (($su['XNomerUjian'] ?? '') === $nomerUjian && strtoupper((string)($su['XTokenUjian'] ?? '')) === $token && ($su['XStatusUjian'] ?? '') === '1') {
-                if ($sisaWaktu !== '') {
-                    $su['XSisaWaktu'] = substr($sisaWaktu, 0, 8);
-                }
-                $su['XLastUpdate'] = date('H:i:s');
-                cbtSaveDb($dbFile, $db);
-                cbtRespond(['ok' => true]);
+        $examMatch = null;
+        foreach (($db['cbt_ujian'] ?? []) as $uRow) {
+            if (strtoupper((string)($uRow['XTokenUjian'] ?? '')) === $token) {
+                $examMatch = $uRow;
+                break;
             }
         }
-        unset($su);
-        cbtRespond(['ok' => false]);
+        $targetSu = null;
+        foreach ($db['cbt_siswa_ujian'] as $suRow) {
+            if (($suRow['XNomerUjian'] ?? '') === $nomerUjian && strtoupper((string)($suRow['XTokenUjian'] ?? '')) === $token) {
+                $targetSu = $suRow;
+                break;
+            }
+        }
+        if ($targetSu === null) {
+            cbtRespond(['ok' => false, 'status' => '0']);
+        }
+        $curStatus = (string)($targetSu['XStatusUjian'] ?? '0');
+        if ($curStatus !== '1') {
+            cbtRespond(['ok' => false, 'status' => $curStatus, 'remainingSec' => 0, 'expired' => ($curStatus === '9')]);
+        }
+        $remSec = cbtComputeServerRemainingSeconds($targetSu, $examMatch);
+        $sisaStr = cbtFormatDurationSeconds($remSec);
+        $lastUpd = date('H:i:s');
+        if (!Database::isJsonMode()) {
+            sksdCbtMysqlHeartbeat($nomerUjian, $token, $sisaStr, $lastUpd);
+        } else {
+            cbtMutateJsonWithLock($dbFile, static function (array &$lockedDb) use ($nomerUjian, $token, $sisaStr, $lastUpd): array {
+                foreach ($lockedDb['cbt_siswa_ujian'] as &$suL) {
+                    if (($suL['XNomerUjian'] ?? '') === $nomerUjian && strtoupper((string)($suL['XTokenUjian'] ?? '')) === $token && ($suL['XStatusUjian'] ?? '') === '1') {
+                        $suL['XSisaWaktu'] = $sisaStr;
+                        $suL['XLastUpdate'] = $lastUpd;
+                        return ['save' => true];
+                    }
+                }
+                return ['save' => false];
+            });
+        }
+        cbtRespond([
+            'ok' => true,
+            'status' => '1',
+            'remainingSec' => $remSec,
+            'expired' => ($remSec <= 0),
+            'serverNowMs' => (int)round(microtime(true) * 1000),
+        ]);
         break;
 
     case 'exam_start':
@@ -210,6 +258,19 @@ switch ($action) {
         }
         if (!$student) {
             cbtRespond(['error' => 'Data peserta tidak ditemukan.'], 404);
+        }
+        // Validasi kelas & sesi di sisi server untuk peserta
+        if (!$isStaff) {
+            $examKelas = (string)($exam['XKodeKelas'] ?? 'ALL');
+            $stuKelas = (string)($student['XKodeKelas'] ?? '');
+            if (!cbtExamMatchesStudentKelas($examKelas, $stuKelas)) {
+                cbtRespond(['error' => 'Ujian ini bukan untuk kelas Anda (' . ($stuKelas !== '' ? $stuKelas : '-') . ').'], 403);
+            }
+            $examSesi = (int)($exam['XSesi'] ?? 0);
+            $stuSesi = (int)($student['XSesi'] ?? 0);
+            if ($examSesi > 0 && $stuSesi > 0 && $examSesi !== $stuSesi) {
+                cbtRespond(['error' => 'Sesi ujian Anda (Sesi ' . $stuSesi . ') tidak sesuai dengan jadwal ini (Sesi ' . $examSesi . ').'], 403);
+            }
         }
         $attemptIdx = -1;
         foreach ($db['cbt_siswa_ujian'] as $idx => $su) {
@@ -293,6 +354,7 @@ switch ($action) {
             $optCount = max(2, min(5, (int)($exam['XJumPilihan'] ?? 5)));
             $urut = 1;
             $maxUrutan = cbtNextId($db['cbt_jawaban'], 'Urutan') - 1;
+            $createdJawaban = [];
             foreach ($questions as $q) {
                 $baseOpts = range(1, $optCount);
                 $finalOpts = $baseOpts;
@@ -300,7 +362,7 @@ switch ($action) {
                     shuffle($finalOpts);
                 }
                 $maxUrutan++;
-                $db['cbt_jawaban'][] = [
+                $jRow = [
                     'Urutan' => $maxUrutan,
                     'Urut' => $urut++,
                     'XNomerUjian' => $nomerUjian,
@@ -327,8 +389,38 @@ switch ($action) {
                     'XTglJawab' => date('Y-m-d'),
                     'XJamJawab' => date('H:i:s'),
                 ];
+                $createdJawaban[] = $jRow;
+                $db['cbt_jawaban'][] = $jRow;
             }
-            cbtSaveDb($dbFile, $db);
+            if (!Database::isJsonMode()) {
+                sksdCbtMysqlInsertExamStart($db['cbt_siswa_ujian'][$attemptIdx], $createdJawaban);
+                // Muat ulang baris attempt & jawaban peserta bila ada race dua tab
+                $db = cbtLoadDb($dbFile);
+                $attemptIdx = -1;
+                foreach ($db['cbt_siswa_ujian'] as $idx2 => $su2) {
+                    if (($su2['XNomerUjian'] ?? '') === $nomerUjian && strtoupper((string)($su2['XTokenUjian'] ?? '')) === $token) {
+                        $attemptIdx = $idx2;
+                        break;
+                    }
+                }
+            } else {
+                $attemptToSave = $db['cbt_siswa_ujian'][$attemptIdx];
+                cbtMutateJsonWithLock($dbFile, static function (array &$lockedDb) use ($nomerUjian, $token, $attemptToSave, $createdJawaban): array {
+                    foreach ($lockedDb['cbt_siswa_ujian'] as $suCheck) {
+                        if (($suCheck['XNomerUjian'] ?? '') === $nomerUjian && strtoupper((string)($suCheck['XTokenUjian'] ?? '')) === $token) {
+                            return ['save' => false];
+                        }
+                    }
+                    $attemptToSave['Urut'] = cbtNextId($lockedDb['cbt_siswa_ujian']);
+                    $lockedDb['cbt_siswa_ujian'][] = $attemptToSave;
+                    $nextUrutan = cbtNextId($lockedDb['cbt_jawaban'], 'Urutan');
+                    foreach ($createdJawaban as $cj) {
+                        $cj['Urutan'] = $nextUrutan++;
+                        $lockedDb['cbt_jawaban'][] = $cj;
+                    }
+                    return ['save' => true];
+                });
+            }
         }
 
         $attempt = $db['cbt_siswa_ujian'][$attemptIdx] ?? null;
@@ -390,7 +482,17 @@ switch ($action) {
             }
         }
         $exam['XNamaMapel'] = $mapelName;
-        cbtRespond(['attempt' => $attempt, 'exam' => $exam, 'items' => $items]);
+        $serverRemSec = is_array($attempt) ? cbtComputeServerRemainingSeconds($attempt, $exam) : cbtParseDurationSeconds((string)($exam['XLamaUjian'] ?? '01:00:00'));
+        if (is_array($attempt)) {
+            $attempt['XSisaWaktu'] = cbtFormatDurationSeconds($serverRemSec);
+        }
+        cbtRespond([
+            'attempt' => $attempt,
+            'exam' => $exam,
+            'items' => $items,
+            'remainingSec' => $serverRemSec,
+            'serverNowMs' => (int)round(microtime(true) * 1000),
+        ]);
         break;
 
     case 'save_answer':
@@ -398,25 +500,75 @@ switch ($action) {
         $token = strtoupper(trim((string)($body['token'] ?? '')));
         $urut = (int)($body['urut'] ?? 0);
         $jawaban = (string)($body['jawaban'] ?? '');
+
+        $attemptRow = null;
+        foreach ($db['cbt_siswa_ujian'] as $suCheck) {
+            if (($suCheck['XNomerUjian'] ?? '') === $nomerUjian && strtoupper((string)($suCheck['XTokenUjian'] ?? '')) === $token) {
+                $attemptRow = $suCheck;
+                break;
+            }
+        }
+        if ($attemptRow === null) {
+            cbtRespond(['error' => 'Sesi ujian peserta tidak ditemukan.'], 404);
+        }
+        if ((string)($attemptRow['XStatusUjian'] ?? '0') === '9') {
+            cbtRespond(['error' => 'Ujian sudah selesai. Jawaban tidak dapat diubah.', 'expired' => true, 'status' => '9'], 409);
+        }
+        $examForAns = null;
+        foreach (($db['cbt_ujian'] ?? []) as $uRow) {
+            if (strtoupper((string)($uRow['XTokenUjian'] ?? '')) === $token) {
+                $examForAns = $uRow;
+                break;
+            }
+        }
+        if (!$isStaff && cbtAttemptIsExpired($attemptRow, $examForAns, 60)) {
+            cbtRespond(['error' => 'Waktu ujian telah habis. Jawaban baru ditolak oleh server.', 'expired' => true], 409);
+        }
+
         foreach ($db['cbt_jawaban'] as &$ans) {
             $owner = (string)($ans['XUserJawab'] ?? ($ans['XNomerUjian'] ?? ''));
             if ($owner === $nomerUjian && strtoupper((string)($ans['XTokenUjian'] ?? '')) === $token && (int)($ans['Urut'] ?? 0) === $urut) {
+                $updateFields = ['XJamJawab' => date('H:i:s'), 'XTglJawab' => date('Y-m-d')];
                 if ((int)($ans['XJenisSoal'] ?? 1) === 2) {
                     $ans['XJawabanEsai'] = $jawaban;
+                    $updateFields['XJawabanEsai'] = $jawaban;
                 } else {
                     $letter = strtoupper(trim($jawaban));
+                    if (!in_array($letter, ['', 'A', 'B', 'C', 'D', 'E'], true)) {
+                        cbtRespond(['error' => 'Pilihan jawaban tidak valid.'], 400);
+                    }
                     $ans['XJawaban'] = $letter;
-                    $slotField = 'X' . $letter;
-                    $mappedNum = (string)($ans[$slotField] ?? (['A' => '1', 'B' => '2', 'C' => '3', 'D' => '4', 'E' => '5'][$letter] ?? ''));
+                    $slotField = $letter !== '' ? ('X' . $letter) : '';
+                    $mappedNum = $letter !== '' ? (string)($ans[$slotField] ?? (['A' => '1', 'B' => '2', 'C' => '3', 'D' => '4', 'E' => '5'][$letter] ?? '')) : '';
                     $ans['XKodeJawab'] = $slotField;
                     $ans['XNilaiJawab'] = $mappedNum;
+                    $updateFields['XJawaban'] = $letter;
+                    $updateFields['XKodeJawab'] = $slotField;
+                    $updateFields['XNilaiJawab'] = $mappedNum;
                     $kunci = trim((string)($ans['XKunciJawaban'] ?? ''));
                     if ($kunci !== '') {
-                        $ans['XNilai'] = ($mappedNum === $kunci || $letter === strtoupper($kunci)) ? 1 : 0;
+                        $ans['XNilai'] = ($mappedNum !== '' && ($mappedNum === $kunci || $letter === strtoupper($kunci))) ? 1 : 0;
+                        $updateFields['XNilai'] = (float)$ans['XNilai'];
                     }
                 }
-                $ans['XJamJawab'] = date('H:i:s');
-                cbtSaveDb($dbFile, $db);
+                $ans['XTglJawab'] = $updateFields['XTglJawab'];
+                $ans['XJamJawab'] = $updateFields['XJamJawab'];
+                if (!Database::isJsonMode()) {
+                    sksdCbtMysqlUpdateAnswer($nomerUjian, $token, $urut, $updateFields);
+                } else {
+                    cbtMutateJsonWithLock($dbFile, static function (array &$lockedDb) use ($nomerUjian, $token, $urut, $updateFields): array {
+                        foreach ($lockedDb['cbt_jawaban'] as &$la) {
+                            $lo = (string)($la['XUserJawab'] ?? ($la['XNomerUjian'] ?? ''));
+                            if ($lo === $nomerUjian && strtoupper((string)($la['XTokenUjian'] ?? '')) === $token && (int)($la['Urut'] ?? 0) === $urut) {
+                                foreach ($updateFields as $k => $v) {
+                                    $la[$k] = $v;
+                                }
+                                return ['save' => true];
+                            }
+                        }
+                        return ['save' => false];
+                    });
+                }
                 $safeOut = $ans;
                 if (!$isStaff) {
                     unset($safeOut['XKunciJawaban'], $safeOut['XNilai']);
@@ -433,11 +585,32 @@ switch ($action) {
         $token = strtoupper(trim((string)($body['token'] ?? '')));
         $urut = (int)($body['urut'] ?? 0);
         $ragu = !empty($body['ragu']) ? '1' : '0';
+        foreach ($db['cbt_siswa_ujian'] as $suCheck) {
+            if (($suCheck['XNomerUjian'] ?? '') === $nomerUjian && strtoupper((string)($suCheck['XTokenUjian'] ?? '')) === $token) {
+                if ((string)($suCheck['XStatusUjian'] ?? '0') === '9') {
+                    cbtRespond(['error' => 'Ujian sudah selesai.', 'expired' => true, 'status' => '9'], 409);
+                }
+                break;
+            }
+        }
         foreach ($db['cbt_jawaban'] as &$ans) {
             $owner = (string)($ans['XUserJawab'] ?? ($ans['XNomerUjian'] ?? ''));
             if ($owner === $nomerUjian && strtoupper((string)($ans['XTokenUjian'] ?? '')) === $token && (int)($ans['Urut'] ?? 0) === $urut) {
                 $ans['XRagu'] = $ragu;
-                cbtSaveDb($dbFile, $db);
+                if (!Database::isJsonMode()) {
+                    sksdCbtMysqlUpdateRagu($nomerUjian, $token, $urut, $ragu);
+                } else {
+                    cbtMutateJsonWithLock($dbFile, static function (array &$lockedDb) use ($nomerUjian, $token, $urut, $ragu): array {
+                        foreach ($lockedDb['cbt_jawaban'] as &$la) {
+                            $lo = (string)($la['XUserJawab'] ?? ($la['XNomerUjian'] ?? ''));
+                            if ($lo === $nomerUjian && strtoupper((string)($la['XTokenUjian'] ?? '')) === $token && (int)($la['Urut'] ?? 0) === $urut) {
+                                $la['XRagu'] = $ragu;
+                                return ['save' => true];
+                            }
+                        }
+                        return ['save' => false];
+                    });
+                }
                 cbtRespond(['ok' => true]);
             }
         }
@@ -448,6 +621,41 @@ switch ($action) {
     case 'finish_exam':
         $nomerUjian = cbtEnforceStudentOwnership($db, $user, $isStaff, (string)($body['nomerUjian'] ?? ''));
         $token = strtoupper(trim((string)($body['token'] ?? '')));
+        $examFin = null;
+        foreach (($db['cbt_ujian'] ?? []) as $uRow) {
+            if (strtoupper((string)($uRow['XTokenUjian'] ?? '')) === $token) {
+                $examFin = $uRow;
+                break;
+            }
+        }
+        $hideScore = false;
+        if (is_array($examFin) && array_key_exists('XTampilNilai', $examFin)) {
+            $tv = strtoupper(trim((string)$examFin['XTampilNilai']));
+            $hideScore = ($tv === '0' || $tv === 'T' || $tv === 'N' || $tv === 'FALSE');
+        }
+        $alreadyFinished = false;
+        foreach ($db['cbt_siswa_ujian'] as $suCheck) {
+            if (($suCheck['XNomerUjian'] ?? '') === $nomerUjian && strtoupper((string)($suCheck['XTokenUjian'] ?? '')) === $token && (string)($suCheck['XStatusUjian'] ?? '') === '9') {
+                $alreadyFinished = true;
+                break;
+            }
+        }
+        if ($alreadyFinished) {
+            $existingNilai = null;
+            foreach ($db['cbt_nilai'] as $nRow) {
+                if (($nRow['XNomerUjian'] ?? '') === $nomerUjian && strtoupper((string)($nRow['XTokenUjian'] ?? '')) === $token) {
+                    $existingNilai = $nRow;
+                    break;
+                }
+            }
+            cbtRespond([
+                'ok' => true,
+                'alreadyFinished' => true,
+                'hideScore' => (!$isStaff && $hideScore),
+                'nilai' => (!$isStaff && $hideScore) ? null : $existingNilai,
+            ]);
+        }
+
         $benar = 0;
         $salah = 0;
         $totalPg = 0;
@@ -467,6 +675,7 @@ switch ($action) {
                 break;
             }
         }
+        $jawabanUpdates = [];
         foreach ($db['cbt_jawaban'] as &$ans) {
             $owner = (string)($ans['XUserJawab'] ?? ($ans['XNomerUjian'] ?? ''));
             if ($owner === $nomerUjian && strtoupper((string)($ans['XTokenUjian'] ?? '')) === $token) {
@@ -496,6 +705,7 @@ switch ($action) {
                         $salah++;
                         $ans['XNilai'] = 0;
                     }
+                    $jawabanUpdates[] = ['Urut' => (int)($ans['Urut'] ?? 0), 'XNilai' => $ans['XNilai']];
                 } else {
                     $totalEsai++;
                     $esaiSum += (float)($ans['XNilaiEsai'] ?? 0);
@@ -503,11 +713,14 @@ switch ($action) {
             }
         }
         unset($ans);
+        $nowTime = date('H:i:s');
+        $nowFull = date('Y-m-d H:i:s');
         foreach ($db['cbt_siswa_ujian'] as &$su) {
             if (($su['XNomerUjian'] ?? '') === $nomerUjian && strtoupper((string)($su['XTokenUjian'] ?? '')) === $token) {
                 $su['XStatusUjian'] = '9';
-                $su['XSelesaiUjian'] = date('H:i:s');
-                $su['XLastUpdate'] = date('Y-m-d H:i:s');
+                $su['XSelesaiUjian'] = $nowTime;
+                $su['XSisaWaktu'] = '00:00:00';
+                $su['XLastUpdate'] = $nowFull;
                 $setId = (string)($su['XSetId'] ?? $setId);
             }
         }
@@ -525,49 +738,83 @@ switch ($action) {
         $scoreEsai = $totalEsai > 0 ? round($esaiSum / $totalEsai, 2) : 0;
         $totalNilai = cbtComputeWeightedScore((float)$scorePg, (float)$scoreEsai, (float)$persenPil, (float)$persenEsai, (int)$totalPg, (int)$totalEsai);
 
-        $foundNilaiIdx = -1;
-        foreach ($db['cbt_nilai'] as $nIdx => $nRow) {
-            if (($nRow['XNomerUjian'] ?? '') === $nomerUjian && strtoupper((string)($nRow['XTokenUjian'] ?? '')) === $token && ($nRow['XKodeSoal'] ?? '') === $kodeSoal) {
-                $foundNilaiIdx = $nIdx;
-                break;
-            }
-        }
-        if ($foundNilaiIdx >= 0) {
-            $db['cbt_nilai'][$foundNilaiIdx]['XJumSoal'] = $totalAns;
-            $db['cbt_nilai'][$foundNilaiIdx]['XBenar'] = $benar;
-            $db['cbt_nilai'][$foundNilaiIdx]['XSalah'] = $salah;
-            $db['cbt_nilai'][$foundNilaiIdx]['XNilai'] = $scorePg;
-            $db['cbt_nilai'][$foundNilaiIdx]['XPersenPil'] = $persenPil;
-            $db['cbt_nilai'][$foundNilaiIdx]['XPersenEsai'] = $persenEsai;
-            $db['cbt_nilai'][$foundNilaiIdx]['XEsai'] = $scoreEsai;
-            $db['cbt_nilai'][$foundNilaiIdx]['XTotalNilai'] = $totalNilai;
-            $nilai = $db['cbt_nilai'][$foundNilaiIdx];
+        $nilai = [
+            'Urut' => cbtNextId($db['cbt_nilai']),
+            'XNomerUjian' => $nomerUjian,
+            'XNIK' => $nik,
+            'XKodeUjian' => $kodeUjian,
+            'XTokenUjian' => $token,
+            'XTgl' => date('Y-m-d'),
+            'XJumSoal' => $totalAns,
+            'XBenar' => $benar,
+            'XSalah' => $salah,
+            'XNilai' => $scorePg,
+            'XPersenPil' => $persenPil,
+            'XPersenEsai' => $persenEsai,
+            'XEsai' => $scoreEsai,
+            'XTotalNilai' => $totalNilai,
+            'XKodeMapel' => $kodeMapel,
+            'XKodeKelas' => $kodeKelas,
+            'XKodeSoal' => $kodeSoal,
+            'XSetId' => $setId,
+            'XSemester' => 1,
+        ];
+        if (!Database::isJsonMode()) {
+            sksdCbtMysqlFinishExam(
+                $nomerUjian,
+                $token,
+                $kodeSoal,
+                $jawabanUpdates,
+                ['XSelesaiUjian' => $nowTime, 'XSisaWaktu' => '00:00:00', 'XLastUpdate' => $nowFull],
+                $nilai
+            );
         } else {
-            $nilai = [
-                'Urut' => cbtNextId($db['cbt_nilai']),
-                'XNomerUjian' => $nomerUjian,
-                'XNIK' => $nik,
-                'XKodeUjian' => $kodeUjian,
-                'XTokenUjian' => $token,
-                'XTgl' => date('Y-m-d'),
-                'XJumSoal' => $totalAns,
-                'XBenar' => $benar,
-                'XSalah' => $salah,
-                'XNilai' => $scorePg,
-                'XPersenPil' => $persenPil,
-                'XPersenEsai' => $persenEsai,
-                'XEsai' => $scoreEsai,
-                'XTotalNilai' => $totalNilai,
-                'XKodeMapel' => $kodeMapel,
-                'XKodeKelas' => $kodeKelas,
-                'XKodeSoal' => $kodeSoal,
-                'XSetId' => $setId,
-                'XSemester' => 1,
-            ];
-            $db['cbt_nilai'][] = $nilai;
+            cbtMutateJsonWithLock($dbFile, static function (array &$lockedDb) use ($nomerUjian, $token, $kodeSoal, $jawabanUpdates, $nowTime, $nowFull, $nilai): array {
+                $scoreMap = [];
+                foreach ($jawabanUpdates as $ju) {
+                    $scoreMap[(int)$ju['Urut']] = (int)$ju['XNilai'];
+                }
+                foreach ($lockedDb['cbt_jawaban'] as &$la) {
+                    $lo = (string)($la['XUserJawab'] ?? ($la['XNomerUjian'] ?? ''));
+                    if ($lo === $nomerUjian && strtoupper((string)($la['XTokenUjian'] ?? '')) === $token) {
+                        $uKey = (int)($la['Urut'] ?? 0);
+                        if (isset($scoreMap[$uKey])) {
+                            $la['XNilai'] = $scoreMap[$uKey];
+                        }
+                    }
+                }
+                unset($la);
+                foreach ($lockedDb['cbt_siswa_ujian'] as &$lsu) {
+                    if (($lsu['XNomerUjian'] ?? '') === $nomerUjian && strtoupper((string)($lsu['XTokenUjian'] ?? '')) === $token) {
+                        $lsu['XStatusUjian'] = '9';
+                        $lsu['XSelesaiUjian'] = $nowTime;
+                        $lsu['XSisaWaktu'] = '00:00:00';
+                        $lsu['XLastUpdate'] = $nowFull;
+                    }
+                }
+                unset($lsu);
+                $fIdx = -1;
+                foreach ($lockedDb['cbt_nilai'] as $ni => $nr) {
+                    if (($nr['XNomerUjian'] ?? '') === $nomerUjian && strtoupper((string)($nr['XTokenUjian'] ?? '')) === $token && ($nr['XKodeSoal'] ?? '') === $kodeSoal) {
+                        $fIdx = $ni;
+                        break;
+                    }
+                }
+                if ($fIdx >= 0) {
+                    $nilai['Urut'] = $lockedDb['cbt_nilai'][$fIdx]['Urut'] ?? $nilai['Urut'];
+                    $lockedDb['cbt_nilai'][$fIdx] = $nilai;
+                } else {
+                    $nilai['Urut'] = cbtNextId($lockedDb['cbt_nilai']);
+                    $lockedDb['cbt_nilai'][] = $nilai;
+                }
+                return ['save' => true];
+            });
         }
-        cbtSaveDb($dbFile, $db);
-        cbtRespond(['ok' => true, 'nilai' => $nilai]);
+        cbtRespond([
+            'ok' => true,
+            'hideScore' => (!$isStaff && $hideScore),
+            'nilai' => (!$isStaff && $hideScore) ? null : $nilai,
+        ]);
         break;
 
     case 'sync_master':
@@ -1963,18 +2210,42 @@ switch ($action) {
         if ($fileSize <= 0 || $fileSize > $maxBytes) {
             cbtRespond(['error' => 'Ukuran file melebihi batas maksimal (' . ($maxBytes / (1024 * 1024)) . ' MB).'], 400);
         }
-        $mime = function_exists('mime_content_type') ? (string)@mime_content_type($tmpPath) : $allowedExt[$ext];
-        if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true) && stripos($mime, 'image/') !== 0) {
-            cbtRespond(['error' => 'Isi berkas bukan gambar yang valid.'], 400);
+        $mime = '';
+        if (function_exists('finfo_open')) {
+            $finfo = @finfo_open(FILEINFO_MIME_TYPE);
+            if ($finfo) {
+                $mime = (string)@finfo_file($finfo, $tmpPath);
+                @finfo_close($finfo);
+            }
         }
-        $folder = in_array($ext, ['mp3', 'wav', 'ogg'], true) ? 'audio' : (in_array($ext, ['mp4', 'webm'], true) ? 'video' : 'pictures');
+        if ($mime === '' && function_exists('mime_content_type')) {
+            $mime = (string)@mime_content_type($tmpPath);
+        }
+        $mimeLower = strtolower(trim($mime));
+        $isImgExt = in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true);
+        $isAudioExt = in_array($ext, ['mp3', 'wav', 'ogg'], true);
+        $isVideoExt = in_array($ext, ['mp4', 'webm'], true);
+        if ($isImgExt) {
+            if ($mimeLower === '' || strpos($mimeLower, 'image/') !== 0) {
+                cbtRespond(['error' => 'Isi berkas bukan gambar yang valid.'], 400);
+            }
+        } elseif ($isAudioExt) {
+            if ($mimeLower !== '' && strpos($mimeLower, 'audio/') !== 0 && strpos($mimeLower, 'video/ogg') !== 0 && $mimeLower !== 'application/ogg' && $mimeLower !== 'application/octet-stream') {
+                cbtRespond(['error' => 'Isi berkas bukan audio yang valid.'], 400);
+            }
+        } elseif ($isVideoExt) {
+            if ($mimeLower !== '' && strpos($mimeLower, 'video/') !== 0 && $mimeLower !== 'application/octet-stream') {
+                cbtRespond(['error' => 'Isi berkas bukan video yang valid.'], 400);
+            }
+        }
+        $folder = $isAudioExt ? 'audio' : ($isVideoExt ? 'video' : 'pictures');
         $targetDir = __DIR__ . '/assets/cbt_media/' . $folder;
         if (!is_dir($targetDir) && !@mkdir($targetDir, 0755, true) && !is_dir($targetDir)) {
             cbtRespond(['error' => 'Gagal membuat folder penyimpanan media CBT.'], 500);
         }
         $htFile = __DIR__ . '/assets/cbt_media/.htaccess';
         if (!is_file($htFile)) {
-            @file_put_contents($htFile, "Options -Indexes\n<FilesMatch \"\\.(php|phtml|php5|php7|phar|htaccess)$\">\n  Require all denied\n</FilesMatch>\n");
+            @file_put_contents($htFile, "Options -Indexes\n<FilesMatch \"\\.(php|phtml|php5|php7|php8|phar|htaccess)$\">\n  <IfModule mod_authz_core.c>\n    Require all denied\n  </IfModule>\n  <IfModule !mod_authz_core.c>\n    Order allow,deny\n    Deny from all\n  </IfModule>\n</FilesMatch>\n");
         }
         $safeBase = preg_replace('/[^a-zA-Z0-9_-]+/', '_', pathinfo($origName, PATHINFO_FILENAME));
         $safeBase = trim((string)$safeBase, '_');

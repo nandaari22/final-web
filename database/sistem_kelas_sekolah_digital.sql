@@ -873,7 +873,8 @@ CREATE TABLE `cbt_soal` (
   `XAcakOpsi` longtext DEFAULT NULL,
   `XAgama` longtext DEFAULT NULL,
   `XKodeSekolah` longtext DEFAULT NULL,
-  KEY `idx_urut` (`Urut`)
+  KEY `idx_urut` (`Urut`),
+  KEY `idx_cbt_soal_kode` (`XKodeSoal`(64))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci ROW_FORMAT=DYNAMIC;
 
 INSERT INTO `cbt_soal` (`Urut`, `XKodeMapel`, `XKodeSoal`, `XJenisSoal`, `XKodeKelas`, `XLevel`, `XNomerSoal`, `XRagu`, `XTanya`, `XAudioTanya`, `XVideoTanya`, `XGambarTanya`, `XJawab1`, `XJawab2`, `XJawab3`, `XJawab4`, `XJawab5`, `XGambarJawab1`, `XGambarJawab2`, `XGambarJawab3`, `XGambarJawab4`, `XGambarJawab5`, `XKunciJawaban`, `XKategori`, `XAcakSoal`, `XAcakOpsi`, `XAgama`, `XKodeSekolah`) VALUES (1, 'XGAL3', 'BING-XI-01', 1, 'ALL', 'XI', 1, '', 'Where did Ifa and her mother plan to go?', '', '', 'soal1.jpg', 'Bandung', 'Bunaken', 'Surabaya', 'Kupang', '', '', '', '', '', '', '2', 1, 'T', 'T', '', 'P9999991');
@@ -970,7 +971,8 @@ CREATE TABLE `cbt_siswa_ujian` (
   `XStatusUjian` longtext DEFAULT NULL,
   `XKodeSekolah` longtext DEFAULT NULL,
   `XGetIP` longtext DEFAULT NULL,
-  KEY `idx_urut` (`Urut`)
+  KEY `idx_urut` (`Urut`),
+  KEY `idx_cbt_su_lookup` (`XNomerUjian`(64), `XTokenUjian`(32))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci ROW_FORMAT=DYNAMIC;
 
 
@@ -1014,7 +1016,8 @@ CREATE TABLE `cbt_jawaban` (
   `XUserPeriksa` longtext DEFAULT NULL,
   `XTglPeriksa` longtext DEFAULT NULL,
   `XJamPeriksa` longtext DEFAULT NULL,
-  KEY `idx_urutan` (`Urutan`)
+  KEY `idx_urutan` (`Urutan`),
+  KEY `idx_cbt_jwb_lookup` (`XUserJawab`(64), `XTokenUjian`(32), `Urut`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci ROW_FORMAT=DYNAMIC;
 
 
@@ -1039,7 +1042,8 @@ CREATE TABLE `cbt_nilai` (
   `XKodeSoal` longtext DEFAULT NULL,
   `XSetId` longtext DEFAULT NULL,
   `XSemester` double DEFAULT NULL,
-  KEY `idx_urut` (`Urut`)
+  KEY `idx_urut` (`Urut`),
+  KEY `idx_cbt_nilai_lookup` (`XNomerUjian`(64), `XTokenUjian`(32))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci ROW_FORMAT=DYNAMIC;
 
 
@@ -1656,7 +1660,8 @@ CREATE TABLE `cbt2_master_siswa` (
   `warga_negara` longtext DEFAULT NULL,
   `uid` longtext DEFAULT NULL,
   `active` double DEFAULT NULL,
-  `sumber` longtext DEFAULT NULL
+  `sumber` longtext DEFAULT NULL,
+  KEY `idx_cbt2_siswa_id` (`id_siswa`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci ROW_FORMAT=DYNAMIC;
 
 INSERT INTO `cbt2_master_siswa` (`id_siswa`, `nisn`, `nis`, `nama`, `jenis_kelamin`, `username`, `password`, `kelas_awal`, `tahun_masuk`, `sekolah_asal`, `tempat_lahir`, `tanggal_lahir`, `agama`, `hp`, `email`, `foto`, `anak_ke`, `status_keluarga`, `alamat`, `rt`, `rw`, `kelurahan`, `kecamatan`, `kabupaten`, `provinsi`, `kode_pos`, `nama_ayah`, `tgl_lahir_ayah`, `pendidikan_ayah`, `pekerjaan_ayah`, `nohp_ayah`, `alamat_ayah`, `nama_ibu`, `tgl_lahir_ibu`, `pendidikan_ibu`, `pekerjaan_ibu`, `nohp_ibu`, `alamat_ibu`, `nama_wali`, `tgl_lahir_wali`, `pendidikan_wali`, `pekerjaan_wali`, `nohp_wali`, `alamat_wali`, `nik`, `warga_negara`, `uid`, `active`, `sumber`) VALUES (135, '', '20261001', 'Aisyah Putri Maharani', 'P', 'siswa20261001', '', 10, '2026', '', '', '', '', '0812-3456-7801', '', '/cbt2/img/siswa-p.png', NULL, '1', '', '', '', '', '', '', '', 0, '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 'WNI', 'uid-main-stu-01', 1, 'utama');
@@ -2218,7 +2223,8 @@ CREATE TABLE `cbt2_cbt_bank_soal` (
   `jml_isian` double DEFAULT NULL,
   `tampil_isian` double DEFAULT NULL,
   `bobot_isian` double DEFAULT NULL,
-  `status_soal` double DEFAULT NULL
+  `status_soal` double DEFAULT NULL,
+  KEY `idx_cbt2_bank_id` (`id_bank`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci ROW_FORMAT=DYNAMIC;
 
 INSERT INTO `cbt2_cbt_bank_soal` (`id_bank`, `bank_jenis_id`, `bank_kode`, `bank_level`, `bank_kelas`, `bank_mapel_id`, `bank_jurusan_id`, `bank_guru_id`, `bank_nama`, `kkm`, `jml_soal`, `jml_esai`, `tampil_pg`, `tampil_esai`, `bobot_pg`, `bobot_esai`, `opsi`, `date`, `status`, `soal_agama`, `id_tp`, `id_smt`, `deskripsi`, `jml_kompleks`, `tampil_kompleks`, `bobot_kompleks`, `jml_jodohkan`, `tampil_jodohkan`, `bobot_jodohkan`, `jml_isian`, `tampil_isian`, `bobot_isian`, `status_soal`) VALUES (1, 3, '1', '7', '[19,20,21]', 8, 0, 5, 'pangkat', 75, 0, 0, 0, 0, 50, 10, 4, '2026-12-23 10:07:52', 1, '-', 3, 1, '', 0, 0, 15, 0, 0, 15, 0, 0, 10, 1);
@@ -2251,7 +2257,8 @@ CREATE TABLE `cbt2_cbt_soal` (
   `deskripsi` longtext DEFAULT NULL,
   `kesulitan` double DEFAULT NULL,
   `timer` double DEFAULT NULL,
-  `timer_menit` double DEFAULT NULL
+  `timer_menit` double DEFAULT NULL,
+  KEY `idx_cbt2_soal_bank` (`bank_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci ROW_FORMAT=DYNAMIC;
 
 
@@ -2277,7 +2284,8 @@ CREATE TABLE `cbt2_cbt_jadwal` (
   `rekap` double DEFAULT NULL,
   `jam_ke` double DEFAULT NULL,
   `jarak` double DEFAULT NULL,
-  `time_create` longtext DEFAULT NULL
+  `time_create` longtext DEFAULT NULL,
+  KEY `idx_cbt2_jadwal_id` (`id_jadwal`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci ROW_FORMAT=DYNAMIC;
 
 
@@ -2372,7 +2380,8 @@ CREATE TABLE `cbt2_cbt_durasi_siswa` (
   `time_create` longtext DEFAULT NULL,
   `exam_session_id` longtext DEFAULT NULL,
   `hidden_since_ms` double DEFAULT NULL,
-  `auto_finish_reason` longtext DEFAULT NULL
+  `auto_finish_reason` longtext DEFAULT NULL,
+  KEY `idx_cbt2_dur_lookup` (`id_siswa`, `id_jadwal`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci ROW_FORMAT=DYNAMIC;
 
 
@@ -2398,7 +2407,9 @@ CREATE TABLE `cbt2_cbt_soal_siswa` (
   `point_soal` longtext DEFAULT NULL,
   `nilai_koreksi` longtext DEFAULT NULL,
   `nilai_otomatis` double DEFAULT NULL,
-  `time_create` longtext DEFAULT NULL
+  `time_create` longtext DEFAULT NULL,
+  KEY `idx_cbt2_ss_id` (`id_soal_siswa`(128)),
+  KEY `idx_cbt2_ss_lookup` (`id_siswa`, `id_jadwal`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci ROW_FORMAT=DYNAMIC;
 
 
@@ -2414,7 +2425,8 @@ CREATE TABLE `cbt2_cbt_nilai` (
   `jodohkan_nilai` longtext DEFAULT NULL,
   `isian_nilai` longtext DEFAULT NULL,
   `dikoreksi` double DEFAULT NULL,
-  `time_create` longtext DEFAULT NULL
+  `time_create` longtext DEFAULT NULL,
+  KEY `idx_cbt2_nilai_lookup` (`id_siswa`, `id_jadwal`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci ROW_FORMAT=DYNAMIC;
 
 
@@ -2492,7 +2504,8 @@ CREATE TABLE `cbt2_log_ujian` (
   `agent` longtext DEFAULT NULL,
   `device` longtext DEFAULT NULL,
   `reset` double DEFAULT NULL,
-  `finish_time` longtext DEFAULT NULL
+  `finish_time` longtext DEFAULT NULL,
+  KEY `idx_cbt2_log_lookup` (`id_siswa`, `id_jadwal`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci ROW_FORMAT=DYNAMIC;
 
 

@@ -70,6 +70,111 @@ function cbtSaveDb(string $path, array $db): void
     sksdWriteCbtDatabaseFile($db, $path);
 }
 
+function cbtMutateJsonWithLock(string $path, callable $mutator)
+{
+    return sksdWithCbtFileLock($path, static function () use ($path, $mutator) {
+        $db = sksdReadCbtRawJsonFile($path) ?? sksdCbtDefaultDatabase();
+        $result = $mutator($db);
+        if (is_array($result) && !empty($result['save'])) {
+            sksdWriteCbtJsonMirror(sksdNormalizeCbtDatabase($db), $path);
+        }
+        return $result;
+    });
+}
+
+function cbtParseDurationSeconds(string $raw): int
+{
+    $parts = array_map('intval', explode(':', trim($raw)));
+    if (count($parts) === 3) {
+        return max(0, ($parts[0] * 3600) + ($parts[1] * 60) + $parts[2]);
+    }
+    if (count($parts) === 2) {
+        return max(0, ($parts[0] * 60) + $parts[1]);
+    }
+    if (count($parts) === 1 && $parts[0] > 0) {
+        return $parts[0] * 60;
+    }
+    return 0;
+}
+
+function cbtFormatDurationSeconds(int $sec): string
+{
+    $s = max(0, $sec);
+    $h = intdiv($s, 3600);
+    $m = intdiv($s % 3600, 60);
+    $r = $s % 60;
+    return sprintf('%02d:%02d:%02d', $h, $m, $r);
+}
+
+function cbtComputeServerRemainingSeconds(array $attempt, ?array $exam = null): int
+{
+    $durationStr = (string)($attempt['XLamaUjian'] ?? ($exam['XLamaUjian'] ?? '01:00:00'));
+    $baseSec = cbtParseDurationSeconds($durationStr);
+    if ($baseSec <= 0) {
+        $baseSec = 3600;
+    }
+    $nowTs = time();
+    $startDateRaw = trim((string)($attempt['XTglUjian'] ?? ''));
+    $mulaiRaw = trim((string)($attempt['XMulaiUjian'] ?? ''));
+    $startTs = 0;
+    if ($startDateRaw !== '' && preg_match('/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(:\d{2})?$/', $startDateRaw)) {
+        $parsed = strtotime($startDateRaw);
+        if ($parsed !== false) {
+            $startTs = $parsed;
+        }
+    } elseif ($startDateRaw !== '' && $mulaiRaw !== '') {
+        $datePart = substr($startDateRaw, 0, 10);
+        $parsed = strtotime($datePart . ' ' . $mulaiRaw);
+        if ($parsed !== false) {
+            $startTs = $parsed;
+        }
+    }
+    if ($startTs > 0) {
+        $rem = ($startTs + $baseSec) - $nowTs;
+    } else {
+        $savedRem = cbtParseDurationSeconds((string)($attempt['XSisaWaktu'] ?? $durationStr));
+        $rem = ($savedRem > 0 && $savedRem <= $baseSec) ? $savedRem : $baseSec;
+    }
+    if (is_array($exam) && !empty($exam['XBatasMasuk'])) {
+        $today = date('Y-m-d');
+        $endDate = cbtNormalizeDateIso(($exam['XTglSelesai'] ?? '') !== '' ? $exam['XTglSelesai'] : ($exam['XTglUjian'] ?? $today), $today);
+        $endTime = cbtNormalizeTimeHms($exam['XBatasMasuk'], '23:59:59');
+        $endTs = strtotime("{$endDate} {$endTime}");
+        if ($endTs !== false) {
+            $rem = min($rem, $endTs - $nowTs);
+        }
+    }
+    return max(0, $rem);
+}
+
+function cbtAttemptIsExpired(array $attempt, ?array $exam = null, int $graceSec = 0): bool
+{
+    $rem = cbtComputeServerRemainingSeconds($attempt, $exam);
+    if ($rem > 0) {
+        return false;
+    }
+    if ($graceSec <= 0) {
+        return true;
+    }
+    $durationStr = (string)($attempt['XLamaUjian'] ?? ($exam['XLamaUjian'] ?? '01:00:00'));
+    $baseSec = max(60, cbtParseDurationSeconds($durationStr));
+    $startDateRaw = trim((string)($attempt['XTglUjian'] ?? ''));
+    $mulaiRaw = trim((string)($attempt['XMulaiUjian'] ?? ''));
+    $nowTs = time();
+    $startTs = 0;
+    if ($startDateRaw !== '' && preg_match('/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(:\d{2})?$/', $startDateRaw)) {
+        $p = strtotime($startDateRaw);
+        if ($p !== false) $startTs = $p;
+    } elseif ($startDateRaw !== '' && $mulaiRaw !== '') {
+        $p = strtotime(substr($startDateRaw, 0, 10) . ' ' . $mulaiRaw);
+        if ($p !== false) $startTs = $p;
+    }
+    if ($startTs > 0) {
+        return $nowTs > ($startTs + $baseSec + $graceSec);
+    }
+    return true;
+}
+
 function cbtNextId(array $rows, string $field = 'Urut'): int
 {
     $max = 0;

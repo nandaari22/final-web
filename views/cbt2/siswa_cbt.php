@@ -323,6 +323,7 @@ $cardGradients = [
         </div>
 
         <div class="flex items-center gap-2 sm:gap-3 shrink-0 ml-auto">
+          <span id="cbt2SyncStatusBadge" class="hidden"></span>
           <div class="hidden md:flex flex-col items-end gap-1 w-32">
             <div id="cbt2ProgressPctLabel" class="text-[11px] font-semibold text-slate-600 tabular-nums">Progres 0%</div>
             <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
@@ -1254,8 +1255,109 @@ $cardGradients = [
           return v !== '' && v !== '[]' && v !== '{}';
         }
 
+        var pendingQueueKey = 'cbt2_pending_q_' + String(siswaId) + '_' + String(jadwalId);
+        var queueFlushHandle = null;
+        var queueFlushing = false;
+
+        function loadPendingQueue() {
+          try {
+            var p = JSON.parse(localStorage.getItem(pendingQueueKey) || '{}');
+            return (p && typeof p === 'object') ? p : {};
+          } catch (_) { return {}; }
+        }
+
+        function savePendingQueue(qMap) {
+          try {
+            if (!qMap || Object.keys(qMap).length === 0) localStorage.removeItem(pendingQueueKey);
+            else localStorage.setItem(pendingQueueKey, JSON.stringify(qMap));
+          } catch (_) {}
+          updateSyncStatusBadge();
+        }
+
+        function updateSyncStatusBadge() {
+          var el = document.getElementById('cbt2SyncStatusBadge');
+          if (!el) return;
+          var cnt = Object.keys(loadPendingQueue()).length;
+          if (cnt > 0) {
+            el.className = 'text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 whitespace-nowrap';
+            el.textContent = (navigator.onLine === false ? 'Offline · ' : 'Mengirim ulang · ') + cnt + ' tertunda';
+            el.classList.remove('hidden');
+          } else if (navigator.onLine === false) {
+            el.className = 'text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 whitespace-nowrap';
+            el.textContent = 'Koneksi terputus';
+            el.classList.remove('hidden');
+          } else {
+            el.classList.add('hidden');
+            el.textContent = '';
+          }
+        }
+
+        function enqueuePendingAnswer(payload) {
+          if (!payload || !payload.id_soal_siswa) return;
+          var qMap = loadPendingQueue();
+          qMap[String(payload.id_soal_siswa)] = payload;
+          savePendingQueue(qMap);
+        }
+
+        function dequeuePendingAnswer(idSoalSiswa) {
+          var k = String(idSoalSiswa || '');
+          if (!k) return;
+          var qMap = loadPendingQueue();
+          if (k in qMap) {
+            delete qMap[k];
+            savePendingQueue(qMap);
+          }
+        }
+
+        function flushPendingQueue() {
+          if (queueFlushing || !started || finishing) return Promise.resolve();
+          var qMap = loadPendingQueue();
+          var keys = Object.keys(qMap);
+          if (keys.length === 0) {
+            updateSyncStatusBadge();
+            return Promise.resolve();
+          }
+          queueFlushing = true;
+          var chain = Promise.resolve();
+          keys.forEach(function (k) {
+            var payload = qMap[k];
+            if (!payload) {
+              delete qMap[k];
+              return;
+            }
+            chain = chain.then(function () {
+              return apiCall('cbt2_exam_answer', payload).then(function () {
+                delete qMap[k];
+              }).catch(function (err) {
+                if (err && err.payload && err.payload.autoFinished) {
+                  delete qMap[k];
+                  savePendingQueue(qMap);
+                  handleExamEnded({ reason: err.message, nilai: err.payload.nilai || null });
+                  return Promise.reject(err);
+                }
+                return Promise.reject(err);
+              });
+            });
+          });
+          return chain.then(function () {
+            savePendingQueue(qMap);
+          }).catch(function () {
+            savePendingQueue(qMap);
+          }).then(function () {
+            queueFlushing = false;
+          });
+        }
+
+        window.addEventListener('online', function () {
+          updateSyncStatusBadge();
+          flushPendingQueue();
+        });
+        window.addEventListener('offline', function () {
+          updateSyncStatusBadge();
+        });
+
         function saveAnswer(it, extra) {
-          return apiCall('cbt2_exam_answer', Object.assign({
+          var payload = Object.assign({
             id_soal_siswa: it.id_soal_siswa,
             id_siswa: siswaId,
             id_jadwal: jadwalId,
@@ -1263,13 +1365,20 @@ $cardGradients = [
             jawaban_alias: it.jawaban_alias || '',
             soal_end: it.soal_end || 0,
             lama_ujian: formatLama(elapsedSec)
-          }, extra || {})).catch(function (err) {
+          }, extra || {});
+          return apiCall('cbt2_exam_answer', payload).then(function (res) {
+            dequeuePendingAnswer(payload.id_soal_siswa);
+            return res;
+          }).catch(function (err) {
             if (err && err.payload && err.payload.autoFinished) {
+              dequeuePendingAnswer(payload.id_soal_siswa);
               handleExamEnded({
                 reason: err.message,
                 nilai: err.payload.nilai || null
               });
+              return;
             }
+            enqueuePendingAnswer(payload);
           });
         }
 
@@ -2044,20 +2153,37 @@ $cardGradients = [
         function submitFinishExam(reason) {
           if (finishing) return;
           if (!started && !reason) return;
+          var flushPromise = Promise.resolve();
+          if (Object.keys(loadPendingQueue()).length > 0 && navigator.onLine !== false) {
+            flushPromise = flushPendingQueue().catch(function () {});
+          }
           finishing = true;
           started = false;
+          if (queueFlushHandle) {
+            clearInterval(queueFlushHandle);
+            queueFlushHandle = null;
+          }
           clearBlurTimer();
           clearHiddenDeadlineTimer();
           hideMobilePauseModal();
           clearGuardState();
-          return apiCall('cbt2_exam_finish', {
-            id_siswa: siswaId,
-            id_jadwal: jadwalId,
-            lama_ujian: formatLama(elapsedSec),
-            reason: reason || ''
+          return flushPromise.then(function () {
+            return apiCall('cbt2_exam_finish', {
+              id_siswa: siswaId,
+              id_jadwal: jadwalId,
+              lama_ujian: formatLama(elapsedSec),
+              reason: reason || ''
+            });
           }).then(function (data) {
+            savePendingQueue({});
             handleExamEnded(data);
-          }).catch(function () {
+          }).catch(function (err) {
+            if (!reason) {
+              finishing = false;
+              started = true;
+              updateSyncStatusBadge();
+              throw err;
+            }
             handleExamEnded({ reason: reason || '' });
           });
         }
@@ -2239,7 +2365,12 @@ $cardGradients = [
                 elapsedSec = Math.min(totalDurationSec - 1, Math.max(0, (parts[0] * 3600) + (parts[1] * 60) + parts[2]));
               }
             }
-            remainingSec = Math.max(1, totalDurationSec - elapsedSec);
+            if (typeof data.remaining_sec === 'number' && isFinite(data.remaining_sec)) {
+              remainingSec = Math.max(1, Math.floor(data.remaining_sec));
+              elapsedSec = Math.max(0, totalDurationSec - remainingSec);
+            } else {
+              remainingSec = Math.max(1, totalDurationSec - elapsedSec);
+            }
             examEndMs = Date.now() + (remainingSec * 1000);
             examArmedAtMs = Date.now() + 900;
             if (heroWrap) heroWrap.classList.add('hidden');
@@ -2254,6 +2385,14 @@ $cardGradients = [
             updateTimerBadgeColor(remainingSec);
             if (timerHandle) clearInterval(timerHandle);
             timerHandle = setInterval(syncWallClock, 1000);
+            if (queueFlushHandle) clearInterval(queueFlushHandle);
+            queueFlushHandle = setInterval(function () {
+              if (started && !finishing && Object.keys(loadPendingQueue()).length > 0 && navigator.onLine !== false) {
+                flushPendingQueue();
+              }
+            }, 8000);
+            updateSyncStatusBadge();
+            flushPendingQueue();
           }).catch(function (err) {
             detachExamLockListeners();
             if (heroWrap) heroWrap.classList.remove('hidden');

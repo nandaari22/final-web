@@ -977,42 +977,15 @@ if ($selectedKode !== ''):
 
   async function archiveImportFile(file, kodeSoal) {
     try {
-      if (file.size <= 10 * 1024 * 1024) {
-        const dataUrl = await new Promise(function (resolve, reject) {
-          const rd = new FileReader();
-          rd.onload = function () { resolve(String(rd.result || '')); };
-          rd.onerror = function () { reject(new Error('Gagal membaca berkas.')); };
-          rd.readAsDataURL(file);
-        });
-        const res = await fetch('api.php?action=discipline_evidence_upload', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-          body: JSON.stringify({
-            filename: file.name,
-            mimeType: file.type || 'application/octet-stream',
-            size: file.size,
-            base64Data: dataUrl,
-            date: new Date().toISOString().slice(0, 10),
-            className: 'BankSoal',
-            studentName: kodeSoal || 'CBT'
-          })
-        });
-        const payload = await res.json().catch(function () { return {}; });
-        if (res.ok && payload && payload.ok) {
-          const storedName = String((payload.attachment && payload.attachment.name) || file.name);
-          void C.cbtApi('save_file', {
-            method: 'POST',
-            body: JSON.stringify({ XNamaFile: storedName, XFolder: 'dokumen' })
-          }).catch(function () {});
-          return ' File sumber berhasil diarsipkan ke Google Drive.';
-        }
-      }
+      await C.cbtApi('save_file', {
+        method: 'POST',
+        body: JSON.stringify({
+          XNamaFile: file.name,
+          XFolder: 'dokumen',
+          XJudul: (kodeSoal ? ('Import ' + kodeSoal + ' - ') : 'Import ') + file.name
+        })
+      });
     } catch (_) {}
-    void C.cbtApi('save_file', {
-      method: 'POST',
-      body: JSON.stringify({ XNamaFile: file.name, XFolder: 'dokumen' })
-    }).catch(function () {});
     return '';
   }
 

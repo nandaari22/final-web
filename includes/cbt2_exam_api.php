@@ -35,10 +35,15 @@ function handleCbt2ExamApi(string $action, string $method): bool
     if ($isClassAccount || trim((string)($_SERVER['HTTP_X_CBT2_CLASS_ACCOUNT'] ?? '')) === '1') {
         jsonResponse(['error' => 'Akun kelas dikunci dan tidak dapat mengikuti ujian. Silakan login menggunakan Akun Siswa pribadi.'], 403);
     }
+    // Lepas session lock agar simpan jawaban/sleep/finish paralel tidak mengantre
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        @session_write_close();
+    }
 
     $body = getJsonBody();
     $db = cbt2LoadDb();
-    if (class_exists('SchoolRepository')) {
+    // Sinkronisasi master hanya saat memulai ujian (bukan di setiap klik jawaban/sleep)
+    if ($action === 'cbt2_exam_start' && class_exists('SchoolRepository')) {
         $mainState = SchoolRepository::getStateForMenu('ujian-cbt-2-siswa-cbt');
         if (is_array($mainState)) {
             cbt2SyncFromMainState($db, $mainState);
@@ -47,6 +52,32 @@ function handleCbt2ExamApi(string $action, string $method): bool
 
     $tabId = trim((string)($_SERVER['HTTP_X_CBT2_TAB_ID'] ?? ($body['tab_id'] ?? '')));
     $nowStr = date('Y-m-d H:i:s');
+    $computeRemSec = static function (array $durRow, array $jadwalRow): int {
+        $durMin = max(1, (int)($jadwalRow['durasi_ujian'] ?? 60));
+        $totalSec = $durMin * 60;
+        $mulaiStr = trim((string)($durRow['mulai'] ?? ''));
+        if ($mulaiStr !== '') {
+            $mulaiTs = strtotime($mulaiStr);
+            if ($mulaiTs !== false) {
+                return max(0, ($mulaiTs + $totalSec) - time());
+            }
+        }
+        $lamaStr = trim((string)($durRow['lama_ujian'] ?? '00:00:00'));
+        $parts = array_map('intval', explode(':', $lamaStr));
+        $elapsed = count($parts) === 3 ? (($parts[0] * 3600) + ($parts[1] * 60) + $parts[2]) : 0;
+        return max(0, $totalSec - $elapsed);
+    };
+    $computeServerLama = static function (array $durRow, string $fallback = '00:00:00'): string {
+        $mulaiStr = trim((string)($durRow['mulai'] ?? ''));
+        if ($mulaiStr !== '') {
+            $mulaiTs = strtotime($mulaiStr);
+            if ($mulaiTs !== false) {
+                $el = max(0, time() - $mulaiTs);
+                return sprintf('%02d:%02d:%02d', intdiv($el, 3600), intdiv($el % 3600, 60), $el % 60);
+            }
+        }
+        return $fallback !== '' ? $fallback : '00:00:00';
+    };
 
     if ($action === 'cbt2_exam_start') {
         $idJadwal = (int)($body['id_jadwal'] ?? 0);
@@ -80,6 +111,62 @@ function handleCbt2ExamApi(string $action, string $method): bool
         }
         if ($bank === null) {
             jsonResponse(['error' => 'Bank soal ujian tidak ditemukan.'], 404);
+        }
+
+        // Validasi jadwal tanggal, kelas, dan sesi di server untuk siswa
+        if ($role === 'siswa') {
+            $today = date('Y-m-d');
+            $tglMulai = substr(trim((string)($jadwal['tgl_mulai'] ?? '')), 0, 10);
+            $tglSelesai = substr(trim((string)($jadwal['tgl_selesai'] ?? '')), 0, 10);
+            if ($tglMulai !== '' && $today < $tglMulai) {
+                jsonResponse(['error' => 'Jadwal ujian belum dibuka (mulai ' . cbt2FormatDateId($tglMulai) . ').'], 403);
+            }
+            if ($tglSelesai !== '' && $today > $tglSelesai) {
+                jsonResponse(['error' => 'Jadwal ujian telah berakhir pada ' . cbt2FormatDateId($tglSelesai) . '.'], 403);
+            }
+            $bankKelasRaw = $bank['bank_kelas'] ?? [];
+            $allowedKelasIds = [];
+            if (is_array($bankKelasRaw)) {
+                foreach ($bankKelasRaw as $bk) {
+                    $kid = is_array($bk) ? (string)($bk['kelas_id'] ?? ($bk['id_kelas'] ?? '')) : (string)$bk;
+                    $kid = trim($kid);
+                    if ($kid !== '' && $kid !== '0' && strtoupper($kid) !== 'ALL') {
+                        $allowedKelasIds[] = $kid;
+                    }
+                }
+            }
+            if (count($allowedKelasIds) > 0) {
+                $stuKelasId = '';
+                foreach (($db['kelas_siswa'] ?? []) as $ks) {
+                    if ((int)($ks['id_siswa'] ?? 0) === $idSiswa) {
+                        $stuKelasId = trim((string)($ks['id_kelas'] ?? ''));
+                        break;
+                    }
+                }
+                if ($stuKelasId !== '' && !in_array($stuKelasId, $allowedKelasIds, true)) {
+                    jsonResponse(['error' => 'Ujian ini tidak dijadwalkan untuk kelas Anda.'], 403);
+                }
+            }
+            // Cek sesi jika siswa punya penugasan sesi dengan jam_mulai/jam_akhir
+            foreach (($db['cbt_sesi_siswa'] ?? []) as $ssRow) {
+                if ((int)($ssRow['siswa_id'] ?? ($ssRow['id_siswa'] ?? 0)) === $idSiswa) {
+                    $sesiId = (int)($ssRow['sesi_id'] ?? ($ssRow['id_sesi'] ?? 0));
+                    if ($sesiId > 0) {
+                        foreach (($db['cbt_sesi'] ?? []) as $sRow) {
+                            if ((int)($sRow['id_sesi'] ?? 0) === $sesiId) {
+                                $jm = trim((string)($sRow['waktu_mulai'] ?? ''));
+                                $ja = trim((string)($sRow['waktu_akhir'] ?? ''));
+                                $nowHm = date('H:i');
+                                if ($jm !== '' && $ja !== '' && ($nowHm < substr($jm, 0, 5) || $nowHm > substr($ja, 0, 5))) {
+                                    jsonResponse(['error' => 'Ujian hanya dapat diakses pada waktu ' . ($sRow['nama_sesi'] ?? 'sesi Anda') . ' (' . substr($jm, 0, 5) . '–' . substr($ja, 0, 5) . ').'], 403);
+                                }
+                                break;
+                            }
+                        }
+                    }
+                    break;
+                }
+            }
         }
 
         if ((int)($jadwal['token'] ?? 0) === 1) {
@@ -258,7 +345,12 @@ function handleCbt2ExamApi(string $action, string $method): bool
             'reset' => 0,
             'finish_time' => '',
         ]);
-        cbt2SaveDb($db);
+        if (count($db['log_ujian']) > 500) {
+            $db['log_ujian'] = array_slice($db['log_ujian'], 0, 500);
+        }
+        if (!cbt2SaveDb($db)) {
+            jsonResponse(['error' => 'Gagal menyimpan sesi ujian ke database server. Silakan coba lagi.'], 500);
+        }
 
         usort($soalSiswa, static fn($a, $b): int => ((int)($a['no_soal_alias'] ?? 0)) <=> ((int)($b['no_soal_alias'] ?? 0)));
         $soalMap = cbt2IndexBy($db['cbt_soal'] ?? [], 'id_soal');
@@ -327,6 +419,7 @@ function handleCbt2ExamApi(string $action, string $method): bool
         }
 
         $jadwal['hp_sleep_2mnt'] = ((int)($jadwal['hp_sleep_2mnt'] ?? 0) === 1) ? 1 : 0;
+        $serverRemSec = $computeRemSec($durasi, $jadwal);
 
         jsonResponse([
             'ok' => true,
@@ -334,6 +427,8 @@ function handleCbt2ExamApi(string $action, string $method): bool
             'jadwal' => $jadwal,
             'bank' => $bank,
             'items' => $items,
+            'remaining_sec' => $serverRemSec,
+            'server_now_ms' => (int)round(microtime(true) * 1000),
         ]);
     }
 
@@ -358,39 +453,93 @@ function handleCbt2ExamApi(string $action, string $method): bool
             }
         }
 
+        // Validasi status aktif & batas durasi server
+        $durCheck = null;
+        $jadwalCheck = null;
+        foreach (($db['cbt_jadwal'] ?? []) as $jr) {
+            if ((int)($jr['id_jadwal'] ?? 0) === $idJadwal) {
+                $jadwalCheck = $jr;
+                break;
+            }
+        }
+        if ($idSiswa > 0 && $idJadwal > 0) {
+            foreach (($db['cbt_durasi_siswa'] ?? []) as $dr) {
+                if ((int)($dr['id_siswa'] ?? 0) === $idSiswa && (int)($dr['id_jadwal'] ?? 0) === $idJadwal) {
+                    $durCheck = $dr;
+                    break;
+                }
+            }
+            if ($durCheck !== null && (int)($durCheck['status'] ?? 0) === 2) {
+                jsonResponse(['error' => 'Ujian sudah selesai. Jawaban tidak dapat diubah.', 'autoFinished' => true], 409);
+            }
+            if ($role === 'siswa' && $durCheck !== null && $jadwalCheck !== null) {
+                $mulaiTs = strtotime(trim((string)($durCheck['mulai'] ?? '')));
+                $durSec = max(60, (int)($jadwalCheck['durasi_ujian'] ?? 60) * 60);
+                if ($mulaiTs !== false && time() > ($mulaiTs + $durSec + 60)) {
+                    jsonResponse(['error' => 'Waktu ujian telah habis. Jawaban ditolak oleh server.', 'autoFinished' => true], 409);
+                }
+            }
+        }
+
+        $updateFields = ['time_create' => $nowStr];
+        if (array_key_exists('jawaban_siswa', $body)) {
+            $updateFields['jawaban_siswa'] = is_string($body['jawaban_siswa']) ? $body['jawaban_siswa'] : (string)json_encode($body['jawaban_siswa']);
+        }
+        if (array_key_exists('jawaban_alias', $body)) {
+            $updateFields['jawaban_alias'] = (string)$body['jawaban_alias'];
+        }
+        if (array_key_exists('soal_end', $body)) {
+            $updateFields['soal_end'] = (int)$body['soal_end'];
+        }
+        $serverLama = ($durCheck !== null) ? $computeServerLama($durCheck, trim((string)($body['lama_ujian'] ?? ''))) : trim((string)($body['lama_ujian'] ?? ''));
+
         $updatedSs = null;
         foreach ($db['cbt_soal_siswa'] as &$ss) {
             if ((string)($ss['id_soal_siswa'] ?? '') === $idSoalSiswa) {
                 if ($role === 'siswa' && (int)($ss['id_siswa'] ?? 0) !== $idSiswa) {
                     jsonResponse(['error' => 'Tidak dapat mengubah jawaban peserta lain.'], 403);
                 }
-                if (array_key_exists('jawaban_siswa', $body)) {
-                    $ss['jawaban_siswa'] = is_string($body['jawaban_siswa']) ? $body['jawaban_siswa'] : (string)json_encode($body['jawaban_siswa']);
+                foreach ($updateFields as $uk => $uv) {
+                    $ss[$uk] = $uv;
                 }
-                if (array_key_exists('jawaban_alias', $body)) {
-                    $ss['jawaban_alias'] = (string)$body['jawaban_alias'];
-                }
-                if (array_key_exists('soal_end', $body)) {
-                    $ss['soal_end'] = (int)$body['soal_end'];
-                }
-                $ss['time_create'] = $nowStr;
                 $updatedSs = $ss;
                 break;
             }
         }
         unset($ss);
-
-        $lamaUjian = trim((string)($body['lama_ujian'] ?? ''));
-        if ($lamaUjian !== '' && $idSiswa > 0 && $idJadwal > 0) {
-            foreach ($db['cbt_durasi_siswa'] as &$d) {
-                if ((int)($d['id_siswa'] ?? 0) === $idSiswa && (int)($d['id_jadwal'] ?? 0) === $idJadwal) {
-                    $d['lama_ujian'] = $lamaUjian;
-                    break;
-                }
-            }
-            unset($d);
+        if ($updatedSs === null) {
+            jsonResponse(['error' => 'Item soal peserta tidak ditemukan.'], 404);
         }
-        cbt2SaveDb($db);
+
+        if (class_exists('Database') && !Database::isJsonMode() && function_exists('sksdCbt2MysqlUpdateAnswer')) {
+            sksdCbt2MysqlUpdateAnswer($idSoalSiswa, $idSiswa, $idJadwal, $updateFields, $serverLama);
+        } else {
+            $saveOk = sksdWithCbt2FileLock(cbt2StorePath(), static function () use ($idSoalSiswa, $idSiswa, $idJadwal, $updateFields, $serverLama): bool {
+                $freshDb = cbt2LoadDb();
+                foreach ($freshDb['cbt_soal_siswa'] as &$lss) {
+                    if ((string)($lss['id_soal_siswa'] ?? '') === $idSoalSiswa) {
+                        foreach ($updateFields as $uk => $uv) {
+                            $lss[$uk] = $uv;
+                        }
+                        break;
+                    }
+                }
+                unset($lss);
+                if ($serverLama !== '' && $idSiswa > 0 && $idJadwal > 0) {
+                    foreach ($freshDb['cbt_durasi_siswa'] as &$ld) {
+                        if ((int)($ld['id_siswa'] ?? 0) === $idSiswa && (int)($ld['id_jadwal'] ?? 0) === $idJadwal) {
+                            $ld['lama_ujian'] = $serverLama;
+                            break;
+                        }
+                    }
+                    unset($ld);
+                }
+                return cbt2SaveDb($freshDb);
+            });
+            if (!$saveOk) {
+                jsonResponse(['error' => 'Gagal menyimpan jawaban ke server.'], 500);
+            }
+        }
         jsonResponse(['ok' => true, 'ss' => $updatedSs]);
     }
 
@@ -422,37 +571,63 @@ function handleCbt2ExamApi(string $action, string $method): bool
                 break;
             }
         }
+        $nextHiddenMs = $db['cbt_durasi_siswa'][$durIdx]['hidden_since_ms'] ?? null;
         if (!$sleepAllowed) {
-            $db['cbt_durasi_siswa'][$durIdx]['hidden_since_ms'] = null;
-            cbt2SaveDb($db);
-            jsonResponse(['ok' => true, 'autoFinished' => false, 'sleepModeDisabled' => true]);
+            $nextHiddenMs = null;
+        } else {
+            $nowMs = (int)round(microtime(true) * 1000);
+            $hiddenParam = $body['hidden_since_ms'] ?? null;
+            if ($hiddenParam === null || $hiddenParam === '') {
+                $nextHiddenMs = null;
+            } elseif (empty($nextHiddenMs)) {
+                $clientMs = is_numeric($hiddenParam) ? (int)$hiddenParam : $nowMs;
+                $nextHiddenMs = min($clientMs, $nowMs);
+            }
         }
-
-        $nowMs = (int)round(microtime(true) * 1000);
-        $hiddenParam = $body['hidden_since_ms'] ?? null;
-        if ($hiddenParam === null || $hiddenParam === '') {
-            $db['cbt_durasi_siswa'][$durIdx]['hidden_since_ms'] = null;
-        } elseif (empty($db['cbt_durasi_siswa'][$durIdx]['hidden_since_ms'])) {
-            $clientMs = is_numeric($hiddenParam) ? (int)$hiddenParam : $nowMs;
-            $db['cbt_durasi_siswa'][$durIdx]['hidden_since_ms'] = min($clientMs, $nowMs);
+        if (class_exists('Database') && !Database::isJsonMode() && function_exists('sksdCbt2MysqlUpdateSleep')) {
+            sksdCbt2MysqlUpdateSleep($idSiswa, $idJadwal, $nextHiddenMs);
+        } else {
+            sksdWithCbt2FileLock(cbt2StorePath(), static function () use ($idSiswa, $idJadwal, $nextHiddenMs): bool {
+                $freshDb = cbt2LoadDb();
+                foreach ($freshDb['cbt_durasi_siswa'] as &$ld) {
+                    if ((int)($ld['id_siswa'] ?? 0) === $idSiswa && (int)($ld['id_jadwal'] ?? 0) === $idJadwal) {
+                        $ld['hidden_since_ms'] = $nextHiddenMs;
+                        break;
+                    }
+                }
+                unset($ld);
+                return cbt2SaveDb($freshDb);
+            });
         }
-        cbt2SaveDb($db);
-        jsonResponse(['ok' => true, 'autoFinished' => false]);
+        jsonResponse(['ok' => true, 'autoFinished' => false, 'sleepModeDisabled' => !$sleepAllowed]);
     }
 
     if ($action === 'cbt2_exam_finish') {
         $idJadwal = (int)($body['id_jadwal'] ?? 0);
         $reqSiswaId = (int)($body['id_siswa'] ?? 0);
-        $lamaUjian = trim((string)($body['lama_ujian'] ?? ''));
-        $reason = trim((string)($body['reason'] ?? ''));
+        $reason = substr(trim((string)($body['reason'] ?? '')), 0, 250);
         $idSiswa = cbt2ApiResolveSiswaId($db, $me, $reqSiswaId);
         if ($idSiswa <= 0) {
             jsonResponse(['error' => 'Akses peserta ujian tidak valid.'], 403);
         }
 
+        $showScore = false;
+        foreach (($db['cbt_jadwal'] ?? []) as $jRow) {
+            if ((int)($jRow['id_jadwal'] ?? 0) === $idJadwal) {
+                $showScore = ((int)($jRow['hasil_tampil'] ?? 0) === 1);
+                break;
+            }
+        }
+
         $durRes = null;
+        $alreadyDone = false;
         foreach ($db['cbt_durasi_siswa'] as &$d) {
             if ((int)($d['id_siswa'] ?? 0) === $idSiswa && (int)($d['id_jadwal'] ?? 0) === $idJadwal) {
+                if ((int)($d['status'] ?? 0) === 2) {
+                    $alreadyDone = true;
+                    $durRes = $d;
+                    break;
+                }
                 $d['status'] = 2;
                 $d['selesai'] = $nowStr;
                 $d['exam_session_id'] = '';
@@ -460,21 +635,34 @@ function handleCbt2ExamApi(string $action, string $method): bool
                 if ($reason !== '') {
                     $d['auto_finish_reason'] = $reason;
                 }
-                if ($lamaUjian !== '') {
-                    $d['lama_ujian'] = $lamaUjian;
-                }
+                $d['lama_ujian'] = $computeServerLama($d, trim((string)($body['lama_ujian'] ?? '')));
                 $durRes = $d;
                 break;
             }
         }
         unset($d);
 
-        $nilai = cbt2RecalculateExamScore($db, $idSiswa, $idJadwal);
-        if (!is_array($db['log_ujian'] ?? null)) {
-            $db['log_ujian'] = [];
+        if ($alreadyDone) {
+            $existingNilai = null;
+            foreach (($db['cbt_nilai'] ?? []) as $nr) {
+                if ((int)($nr['id_siswa'] ?? 0) === $idSiswa && (int)($nr['id_jadwal'] ?? 0) === $idJadwal) {
+                    $existingNilai = $nr;
+                    break;
+                }
+            }
+            jsonResponse([
+                'ok' => true,
+                'alreadyFinished' => true,
+                'durasi' => $durRes,
+                'hasil_tampil' => $showScore ? 1 : 0,
+                'nilai' => ($role === 'siswa' && !$showScore) ? null : $existingNilai,
+                'total_nilai' => ($role === 'siswa' && !$showScore) ? null : (is_array($existingNilai) ? cbt2TotalScore($existingNilai) : 0),
+            ]);
         }
-        array_unshift($db['log_ujian'], [
-            'id_log' => cbt2NextId($db['log_ujian'], 'id_log'),
+
+        $nilai = cbt2RecalculateExamScore($db, $idSiswa, $idJadwal);
+        $logRow = [
+            'id_log' => cbt2NextId($db['log_ujian'] ?? [], 'id_log'),
             'log_time' => $nowStr,
             'id_siswa' => $idSiswa,
             'id_jadwal' => $idJadwal,
@@ -485,13 +673,46 @@ function handleCbt2ExamApi(string $action, string $method): bool
             'device' => 'Web',
             'reset' => 0,
             'finish_time' => $nowStr,
-        ]);
-        cbt2SaveDb($db);
-        $showScore = false;
-        foreach (($db['cbt_jadwal'] ?? []) as $jRow) {
-            if ((int)($jRow['id_jadwal'] ?? 0) === $idJadwal) {
-                $showScore = ((int)($jRow['hasil_tampil'] ?? 0) === 1);
-                break;
+        ];
+
+        if (class_exists('Database') && !Database::isJsonMode() && function_exists('sksdCbt2MysqlFinishExam')) {
+            sksdCbt2MysqlFinishExam(
+                $idSiswa,
+                $idJadwal,
+                [
+                    'selesai' => $nowStr,
+                    'auto_finish_reason' => (string)($durRes['auto_finish_reason'] ?? $reason),
+                    'lama_ujian' => (string)($durRes['lama_ujian'] ?? '00:00:00'),
+                ],
+                is_array($nilai) ? $nilai : null,
+                $logRow
+            );
+        } else {
+            $saveOk = sksdWithCbt2FileLock(cbt2StorePath(), static function () use ($idSiswa, $idJadwal, $nowStr, $reason, $durRes, $logRow): bool {
+                $freshDb = cbt2LoadDb();
+                foreach ($freshDb['cbt_durasi_siswa'] as &$ld) {
+                    if ((int)($ld['id_siswa'] ?? 0) === $idSiswa && (int)($ld['id_jadwal'] ?? 0) === $idJadwal) {
+                        $ld['status'] = 2;
+                        $ld['selesai'] = $nowStr;
+                        $ld['exam_session_id'] = '';
+                        $ld['hidden_since_ms'] = null;
+                        if ($reason !== '') $ld['auto_finish_reason'] = $reason;
+                        $ld['lama_ujian'] = (string)($durRes['lama_ujian'] ?? $ld['lama_ujian'] ?? '00:00:00');
+                        break;
+                    }
+                }
+                unset($ld);
+                cbt2RecalculateExamScore($freshDb, $idSiswa, $idJadwal);
+                if (!is_array($freshDb['log_ujian'] ?? null)) $freshDb['log_ujian'] = [];
+                $logRow['id_log'] = cbt2NextId($freshDb['log_ujian'], 'id_log');
+                array_unshift($freshDb['log_ujian'], $logRow);
+                if (count($freshDb['log_ujian']) > 500) {
+                    $freshDb['log_ujian'] = array_slice($freshDb['log_ujian'], 0, 500);
+                }
+                return cbt2SaveDb($freshDb);
+            });
+            if (!$saveOk) {
+                jsonResponse(['error' => 'Gagal menyimpan hasil ujian ke server. Silakan coba lagi.'], 500);
             }
         }
         jsonResponse([

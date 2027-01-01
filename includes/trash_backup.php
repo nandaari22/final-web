@@ -1225,6 +1225,18 @@ function sksdEnsureCbtTables(PDO $pdo): void
         if ($tbl === 'cbt_game_history') {
             $defs[] = 'PRIMARY KEY (`id`)';
             $defs[] = 'KEY `idx_file_urut` (`fileUrut`)';
+        } elseif ($tbl === 'cbt_siswa_ujian') {
+            $defs[] = 'KEY `idx_urut` (`Urut`)';
+            $defs[] = 'KEY `idx_cbt_su_lookup` (`XNomerUjian`(64), `XTokenUjian`(32))';
+        } elseif ($tbl === 'cbt_jawaban') {
+            $defs[] = 'KEY `idx_urutan` (`Urutan`)';
+            $defs[] = 'KEY `idx_cbt_jwb_lookup` (`XUserJawab`(64), `XTokenUjian`(32), `Urut`)';
+        } elseif ($tbl === 'cbt_nilai') {
+            $defs[] = 'KEY `idx_urut` (`Urut`)';
+            $defs[] = 'KEY `idx_cbt_nilai_lookup` (`XNomerUjian`(64), `XTokenUjian`(32))';
+        } elseif ($tbl === 'cbt_soal') {
+            $defs[] = 'KEY `idx_urut` (`Urut`)';
+            $defs[] = 'KEY `idx_cbt_soal_kode` (`XKodeSoal`(64))';
         } elseif (isset($colMap['Urutan'])) {
             $defs[] = 'KEY `idx_urutan` (`Urutan`)';
         } elseif (isset($colMap['Urut'])) {
@@ -1256,7 +1268,55 @@ function sksdEnsureCbtTables(PDO $pdo): void
             // Abaikan bila hak ALTER dibatasi hosting
         }
     }
+    // Pastikan index pencarian CBT 1 juga ada pada tabel lama
+    $extraCbtIndexes = [
+        'cbt_siswa_ujian' => ['idx_cbt_su_lookup' => '(`XNomerUjian`(64), `XTokenUjian`(32))'],
+        'cbt_jawaban' => ['idx_cbt_jwb_lookup' => '(`XUserJawab`(64), `XTokenUjian`(32), `Urut`)'],
+        'cbt_nilai' => ['idx_cbt_nilai_lookup' => '(`XNomerUjian`(64), `XTokenUjian`(32))'],
+        'cbt_soal' => ['idx_cbt_soal_kode' => '(`XKodeSoal`(64))'],
+    ];
+    foreach ($extraCbtIndexes as $idxTbl => $idxDefs) {
+        try {
+            $iStmt = $pdo->query("SHOW INDEX FROM `{$idxTbl}`");
+            $existingIdx = [];
+            if ($iStmt) {
+                while ($ir = $iStmt->fetch(PDO::FETCH_ASSOC)) {
+                    if (!empty($ir['Key_name'])) {
+                        $existingIdx[(string)$ir['Key_name']] = true;
+                    }
+                }
+                $iStmt->closeCursor();
+            }
+            foreach ($idxDefs as $idxName => $idxCols) {
+                if (!isset($existingIdx[$idxName])) {
+                    $pdo->exec("ALTER TABLE `{$idxTbl}` ADD INDEX `{$idxName}` {$idxCols}");
+                }
+            }
+        } catch (Throwable $e) {
+            // Abaikan bila hak ALTER INDEX dibatasi hosting
+        }
+    }
     $ensured = true;
+}
+
+function sksdWithCbtFileLock(string $path, callable $fn)
+{
+    $dir = dirname($path);
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0775, true);
+    }
+    $lockPath = $path . '.lock';
+    $fp = @fopen($lockPath, 'c+');
+    if ($fp === false) {
+        return $fn();
+    }
+    @flock($fp, LOCK_EX);
+    try {
+        return $fn();
+    } finally {
+        @flock($fp, LOCK_UN);
+        @fclose($fp);
+    }
 }
 
 function sksdWriteCbtJsonMirror(array $normalized, ?string $customPath = null): void
@@ -1266,7 +1326,25 @@ function sksdWriteCbtJsonMirror(array $normalized, ?string $customPath = null): 
     if (!is_dir($dir)) {
         @mkdir($dir, 0775, true);
     }
-    @file_put_contents($cbtPath, json_encode($normalized, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    $encoded = json_encode($normalized, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    if ($encoded === false) {
+        return;
+    }
+    $pid = function_exists('getmypid') ? (string)@getmypid() : (string)mt_rand(1000, 9999);
+    try {
+        $rand = bin2hex(random_bytes(4));
+    } catch (Throwable $e) {
+        $rand = (string)mt_rand(100000, 999999);
+    }
+    $tmp = $cbtPath . '.tmp.' . $pid . '.' . $rand;
+    if (@file_put_contents($tmp, $encoded, LOCK_EX) !== false) {
+        if (!@rename($tmp, $cbtPath)) {
+            @unlink($tmp);
+            @file_put_contents($cbtPath, $encoded, LOCK_EX);
+        }
+    } else {
+        @file_put_contents($cbtPath, $encoded, LOCK_EX);
+    }
 }
 
 function sksdReadCbtRawJsonFile(?string $customPath = null): ?array
@@ -1408,7 +1486,12 @@ function sksdReadCbtDatabaseFile(?string $customPath = null): array
             $pdo = Database::getConnection();
             return sksdReadCbtFromMysql($pdo, true, $customPath);
         } catch (Throwable $e) {
-            // Fallback ke JSON bila koneksi MySQL bermasalah
+            error_log('[CBT1] MySQL read error: ' . $e->getMessage());
+            $fromFile = sksdReadCbtRawJsonFile($customPath);
+            if ($fromFile !== null) {
+                return $fromFile;
+            }
+            throw new RuntimeException('Koneksi database MySQL CBT 1 sedang bermasalah. Silakan coba lagi.', 0, $e);
         }
     }
     $fromFile = sksdReadCbtRawJsonFile($customPath);
@@ -1422,15 +1505,245 @@ function sksdWriteCbtDatabaseFile(array $incoming, ?string $customPath = null): 
 {
     $normalized = sksdNormalizeCbtDatabase($incoming);
     if (!Database::isJsonMode()) {
+        $pdo = Database::getConnection();
+        $normalized = sksdWriteCbtToMysql($pdo, $normalized);
+        // Sinkronisasi mirror JSON secara aman tanpa menutupi error MySQL
         try {
-            $pdo = Database::getConnection();
-            $normalized = sksdWriteCbtToMysql($pdo, $normalized);
+            sksdWriteCbtJsonMirror($normalized, $customPath);
         } catch (Throwable $e) {
-            // Tetap lanjut menulis mirror JSON agar data tidak hilang
+            error_log('[CBT1] JSON mirror write error: ' . $e->getMessage());
+        }
+        return $normalized;
+    }
+    $targetPath = $customPath ?: (__DIR__ . '/../data/cbt_database.json');
+    sksdWithCbtFileLock($targetPath, static function () use ($normalized, $targetPath): void {
+        sksdWriteCbtJsonMirror($normalized, $targetPath);
+    });
+    return $normalized;
+}
+
+function sksdCbtMysqlHeartbeat(string $nomerUjian, string $token, string $sisaWaktu, string $lastUpdate): bool
+{
+    if (Database::isJsonMode()) {
+        return false;
+    }
+    $pdo = Database::getConnection();
+    sksdEnsureCbtTables($pdo);
+    $stmt = $pdo->prepare(
+        "UPDATE `cbt_siswa_ujian` SET `XSisaWaktu` = ?, `XLastUpdate` = ?
+         WHERE `XNomerUjian` = ? AND UPPER(`XTokenUjian`) = UPPER(?) AND `XStatusUjian` = '1'"
+    );
+    $stmt->execute([substr($sisaWaktu, 0, 8), $lastUpdate, $nomerUjian, $token]);
+    return $stmt->rowCount() > 0;
+}
+
+function sksdCbtMysqlUpdateAnswer(string $nomerUjian, string $token, int $urut, array $fields): bool
+{
+    if (Database::isJsonMode()) {
+        return false;
+    }
+    $allowed = ['XJawaban', 'XJawabanEsai', 'XKodeJawab', 'XNilaiJawab', 'XNilai', 'XJamJawab', 'XTglJawab'];
+    $sets = [];
+    $vals = [];
+    foreach ($allowed as $col) {
+        if (array_key_exists($col, $fields)) {
+            $sets[] = "`{$col}` = ?";
+            $vals[] = $fields[$col];
         }
     }
-    sksdWriteCbtJsonMirror($normalized, $customPath);
-    return $normalized;
+    if (count($sets) === 0) {
+        return false;
+    }
+    $pdo = Database::getConnection();
+    sksdEnsureCbtTables($pdo);
+    $vals[] = $nomerUjian;
+    $vals[] = $token;
+    $vals[] = $urut;
+    $sql = "UPDATE `cbt_jawaban` SET " . implode(', ', $sets)
+        . " WHERE `XUserJawab` = ? AND UPPER(`XTokenUjian`) = UPPER(?) AND `Urut` = ?";
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($vals);
+    return $stmt->rowCount() > 0;
+}
+
+function sksdCbtMysqlUpdateRagu(string $nomerUjian, string $token, int $urut, string $ragu): bool
+{
+    if (Database::isJsonMode()) {
+        return false;
+    }
+    $pdo = Database::getConnection();
+    sksdEnsureCbtTables($pdo);
+    $stmt = $pdo->prepare(
+        "UPDATE `cbt_jawaban` SET `XRagu` = ?
+         WHERE `XUserJawab` = ? AND UPPER(`XTokenUjian`) = UPPER(?) AND `Urut` = ?"
+    );
+    $stmt->execute([$ragu, $nomerUjian, $token, $urut]);
+    return $stmt->rowCount() > 0;
+}
+
+function sksdCbtMysqlInsertExamStart(array $attempt, array $jawabanRows): bool
+{
+    if (Database::isJsonMode()) {
+        return false;
+    }
+    $pdo = Database::getConnection();
+    sksdEnsureCbtTables($pdo);
+    $schemas = sksdCbtTableSchemas();
+    $startedTx = false;
+    if (!$pdo->inTransaction()) {
+        $pdo->beginTransaction();
+        $startedTx = true;
+    }
+    try {
+        // Cegah duplikasi attempt apabila dua tab menekan mulai bersamaan
+        $check = $pdo->prepare(
+            "SELECT COUNT(*) FROM `cbt_siswa_ujian` WHERE `XNomerUjian` = ? AND UPPER(`XTokenUjian`) = UPPER(?) FOR UPDATE"
+        );
+        $check->execute([(string)($attempt['XNomerUjian'] ?? ''), (string)($attempt['XTokenUjian'] ?? '')]);
+        $exists = (int)$check->fetchColumn() > 0;
+        $check->closeCursor();
+        if ($exists) {
+            if ($startedTx && $pdo->inTransaction()) {
+                $pdo->commit();
+            }
+            return true;
+        }
+        $maxSu = (int)$pdo->query("SELECT COALESCE(MAX(`Urut`), 0) FROM `cbt_siswa_ujian`")->fetchColumn();
+        $attempt['Urut'] = $maxSu + 1;
+        $suCols = array_keys($schemas['cbt_siswa_ujian']);
+        $suColSql = implode(', ', array_map(static fn (string $c): string => "`{$c}`", $suCols));
+        $suPlace = implode(', ', array_fill(0, count($suCols), '?'));
+        $suStmt = $pdo->prepare("INSERT INTO `cbt_siswa_ujian` ({$suColSql}) VALUES ({$suPlace})");
+        $suVals = [];
+        foreach ($suCols as $c) {
+            $v = $attempt[$c] ?? null;
+            $suVals[] = $schemas['cbt_siswa_ujian'][$c] === 'double'
+                ? (is_numeric($v) ? (float)$v : 0)
+                : ($v === null ? '' : (string)$v);
+        }
+        $suStmt->execute($suVals);
+
+        if (count($jawabanRows) > 0) {
+            $maxJwb = (int)$pdo->query("SELECT COALESCE(MAX(`Urutan`), 0) FROM `cbt_jawaban`")->fetchColumn();
+            $jCols = array_keys($schemas['cbt_jawaban']);
+            $jColSql = implode(', ', array_map(static fn (string $c): string => "`{$c}`", $jCols));
+            $jPlace = implode(', ', array_fill(0, count($jCols), '?'));
+            $jStmt = $pdo->prepare("INSERT INTO `cbt_jawaban` ({$jColSql}) VALUES ({$jPlace})");
+            foreach ($jawabanRows as $jr) {
+                $maxJwb++;
+                $jr['Urutan'] = $maxJwb;
+                $jVals = [];
+                foreach ($jCols as $c) {
+                    $v = $jr[$c] ?? null;
+                    $jVals[] = $schemas['cbt_jawaban'][$c] === 'double'
+                        ? (is_numeric($v) ? (float)$v : 0)
+                        : ($v === null ? '' : (string)$v);
+                }
+                $jStmt->execute($jVals);
+            }
+        }
+        if ($startedTx && $pdo->inTransaction()) {
+            $pdo->commit();
+        }
+        return true;
+    } catch (Throwable $e) {
+        if ($startedTx && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
+}
+
+function sksdCbtMysqlFinishExam(
+    string $nomerUjian,
+    string $token,
+    string $kodeSoal,
+    array $jawabanUpdates,
+    array $attemptUpdate,
+    array $nilaiRow
+): bool {
+    if (Database::isJsonMode()) {
+        return false;
+    }
+    $pdo = Database::getConnection();
+    sksdEnsureCbtTables($pdo);
+    $schemas = sksdCbtTableSchemas();
+    $startedTx = false;
+    if (!$pdo->inTransaction()) {
+        $pdo->beginTransaction();
+        $startedTx = true;
+    }
+    try {
+        if (count($jawabanUpdates) > 0) {
+            $jUpd = $pdo->prepare(
+                "UPDATE `cbt_jawaban` SET `XNilai` = ? WHERE `XUserJawab` = ? AND UPPER(`XTokenUjian`) = UPPER(?) AND `Urut` = ?"
+            );
+            foreach ($jawabanUpdates as $ju) {
+                $jUpd->execute([(float)($ju['XNilai'] ?? 0), $nomerUjian, $token, (int)($ju['Urut'] ?? 0)]);
+            }
+        }
+        $suUpd = $pdo->prepare(
+            "UPDATE `cbt_siswa_ujian` SET `XStatusUjian` = '9', `XSelesaiUjian` = ?, `XSisaWaktu` = ?, `XLastUpdate` = ?
+             WHERE `XNomerUjian` = ? AND UPPER(`XTokenUjian`) = UPPER(?)"
+        );
+        $suUpd->execute([
+            (string)($attemptUpdate['XSelesaiUjian'] ?? date('H:i:s')),
+            (string)($attemptUpdate['XSisaWaktu'] ?? '00:00:00'),
+            (string)($attemptUpdate['XLastUpdate'] ?? date('Y-m-d H:i:s')),
+            $nomerUjian,
+            $token,
+        ]);
+
+        $nChk = $pdo->prepare(
+            "SELECT `Urut` FROM `cbt_nilai` WHERE `XNomerUjian` = ? AND UPPER(`XTokenUjian`) = UPPER(?) AND `XKodeSoal` = ? LIMIT 1 FOR UPDATE"
+        );
+        $nChk->execute([$nomerUjian, $token, $kodeSoal]);
+        $existingUrut = $nChk->fetchColumn();
+        $nChk->closeCursor();
+        if ($existingUrut !== false) {
+            $nUpd = $pdo->prepare(
+                "UPDATE `cbt_nilai` SET `XJumSoal` = ?, `XBenar` = ?, `XSalah` = ?, `XNilai` = ?, `XPersenPil` = ?, `XPersenEsai` = ?, `XEsai` = ?, `XTotalNilai` = ?
+                 WHERE `XNomerUjian` = ? AND UPPER(`XTokenUjian`) = UPPER(?) AND `XKodeSoal` = ?"
+            );
+            $nUpd->execute([
+                (float)($nilaiRow['XJumSoal'] ?? 0),
+                (float)($nilaiRow['XBenar'] ?? 0),
+                (float)($nilaiRow['XSalah'] ?? 0),
+                (float)($nilaiRow['XNilai'] ?? 0),
+                (float)($nilaiRow['XPersenPil'] ?? 100),
+                (float)($nilaiRow['XPersenEsai'] ?? 0),
+                (float)($nilaiRow['XEsai'] ?? 0),
+                (float)($nilaiRow['XTotalNilai'] ?? 0),
+                $nomerUjian,
+                $token,
+                $kodeSoal,
+            ]);
+        } else {
+            $maxN = (int)$pdo->query("SELECT COALESCE(MAX(`Urut`), 0) FROM `cbt_nilai`")->fetchColumn();
+            $nilaiRow['Urut'] = $maxN + 1;
+            $nCols = array_keys($schemas['cbt_nilai']);
+            $nColSql = implode(', ', array_map(static fn (string $c): string => "`{$c}`", $nCols));
+            $nPlace = implode(', ', array_fill(0, count($nCols), '?'));
+            $nIns = $pdo->prepare("INSERT INTO `cbt_nilai` ({$nColSql}) VALUES ({$nPlace})");
+            $nVals = [];
+            foreach ($nCols as $c) {
+                $v = $nilaiRow[$c] ?? null;
+                $nVals[] = $schemas['cbt_nilai'][$c] === 'double'
+                    ? (is_numeric($v) ? (float)$v : 0)
+                    : ($v === null ? '' : (string)$v);
+            }
+            $nIns->execute($nVals);
+        }
+        if ($startedTx && $pdo->inTransaction()) {
+            $pdo->commit();
+        }
+        return true;
+    } catch (Throwable $e) {
+        if ($startedTx && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
 }
 
 function sksdCbt2TableSchemas(): array
@@ -1941,7 +2254,76 @@ function sksdEnsureCbt2Tables(PDO $pdo): void
             // Abaikan bila hak ALTER dibatasi hosting
         }
     }
+    // Pastikan index pencarian utama CBT 2 terpasang pada tabel transaksi besar
+    $extraCbt2Indexes = [
+        'cbt2_cbt_soal_siswa' => [
+            'idx_cbt2_ss_id' => '(`id_soal_siswa`(128))',
+            'idx_cbt2_ss_lookup' => '(`id_siswa`, `id_jadwal`)',
+        ],
+        'cbt2_cbt_durasi_siswa' => [
+            'idx_cbt2_dur_lookup' => '(`id_siswa`, `id_jadwal`)',
+        ],
+        'cbt2_cbt_nilai' => [
+            'idx_cbt2_nilai_lookup' => '(`id_siswa`, `id_jadwal`)',
+        ],
+        'cbt2_cbt_soal' => [
+            'idx_cbt2_soal_bank' => '(`bank_id`)',
+        ],
+        'cbt2_log_ujian' => [
+            'idx_cbt2_log_lookup' => '(`id_siswa`, `id_jadwal`)',
+        ],
+        'cbt2_cbt_bank_soal' => [
+            'idx_cbt2_bank_id' => '(`id_bank`)',
+        ],
+        'cbt2_cbt_jadwal' => [
+            'idx_cbt2_jadwal_id' => '(`id_jadwal`)',
+        ],
+        'cbt2_master_siswa' => [
+            'idx_cbt2_siswa_id' => '(`id_siswa`)',
+        ],
+    ];
+    foreach ($extraCbt2Indexes as $idxTbl => $idxDefs) {
+        try {
+            $iStmt = $pdo->query("SHOW INDEX FROM `{$idxTbl}`");
+            $existingIdx = [];
+            if ($iStmt) {
+                while ($ir = $iStmt->fetch(PDO::FETCH_ASSOC)) {
+                    if (!empty($ir['Key_name'])) {
+                        $existingIdx[(string)$ir['Key_name']] = true;
+                    }
+                }
+                $iStmt->closeCursor();
+            }
+            foreach ($idxDefs as $idxName => $idxCols) {
+                if (!isset($existingIdx[$idxName])) {
+                    $pdo->exec("ALTER TABLE `{$idxTbl}` ADD INDEX `{$idxName}` {$idxCols}");
+                }
+            }
+        } catch (Throwable $e) {
+            // Abaikan bila hak ALTER INDEX dibatasi hosting
+        }
+    }
     $ensured = true;
+}
+
+function sksdWithCbt2FileLock(string $path, callable $fn)
+{
+    $dir = dirname($path);
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0775, true);
+    }
+    $lockPath = $path . '.lock';
+    $fp = @fopen($lockPath, 'c+');
+    if ($fp === false) {
+        return $fn();
+    }
+    @flock($fp, LOCK_EX);
+    try {
+        return $fn();
+    } finally {
+        @flock($fp, LOCK_UN);
+        @fclose($fp);
+    }
 }
 
 function sksdCbt2StorePath(?string $customPath = null): string
@@ -1962,12 +2344,166 @@ function sksdWriteCbt2JsonMirror(array $data, ?string $customPath = null): void
     $encoded = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     if ($encoded !== false) {
         $pid = function_exists('getmypid') ? (string)@getmypid() : (string)mt_rand(1000, 9999);
-        $tmp = $path . '.tmp.' . $pid;
-        if (@file_put_contents($tmp, $encoded, LOCK_EX) !== false) {
-            @rename($tmp, $path);
-        } else {
-            @file_put_contents($path, $encoded);
+        try {
+            $rand = bin2hex(random_bytes(4));
+        } catch (Throwable $e) {
+            $rand = (string)mt_rand(100000, 999999);
         }
+        $tmp = $path . '.tmp.' . $pid . '.' . $rand;
+        if (@file_put_contents($tmp, $encoded, LOCK_EX) !== false) {
+            if (!@rename($tmp, $path)) {
+                @unlink($tmp);
+                @file_put_contents($path, $encoded, LOCK_EX);
+            }
+        } else {
+            @file_put_contents($path, $encoded, LOCK_EX);
+        }
+    }
+}
+
+function sksdCbt2MysqlUpdateAnswer(string $idSoalSiswa, int $idSiswa, int $idJadwal, array $fields, string $lamaUjian = ''): bool
+{
+    if (Database::isJsonMode()) {
+        return false;
+    }
+    $allowed = ['jawaban_siswa', 'jawaban_alias', 'soal_end', 'time_create'];
+    $sets = [];
+    $vals = [];
+    foreach ($allowed as $col) {
+        if (array_key_exists($col, $fields)) {
+            $sets[] = "`{$col}` = ?";
+            $vals[] = $col === 'soal_end' ? (float)$fields[$col] : (string)$fields[$col];
+        }
+    }
+    $pdo = Database::getConnection();
+    sksdEnsureCbt2Tables($pdo);
+    $updated = false;
+    if (count($sets) > 0 && $idSoalSiswa !== '') {
+        $vals[] = $idSoalSiswa;
+        if ($idSiswa > 0) {
+            $vals[] = $idSiswa;
+            $sql = "UPDATE `cbt2_cbt_soal_siswa` SET " . implode(', ', $sets) . " WHERE `id_soal_siswa` = ? AND `id_siswa` = ?";
+        } else {
+            $sql = "UPDATE `cbt2_cbt_soal_siswa` SET " . implode(', ', $sets) . " WHERE `id_soal_siswa` = ?";
+        }
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($vals);
+        $updated = $stmt->rowCount() > 0;
+    }
+    if ($lamaUjian !== '' && $idSiswa > 0 && $idJadwal > 0) {
+        $dStmt = $pdo->prepare("UPDATE `cbt2_cbt_durasi_siswa` SET `lama_ujian` = ? WHERE `id_siswa` = ? AND `id_jadwal` = ? AND `status` = 1");
+        $dStmt->execute([$lamaUjian, $idSiswa, $idJadwal]);
+    }
+    return $updated;
+}
+
+function sksdCbt2MysqlUpdateSleep(int $idSiswa, int $idJadwal, $hiddenSinceMs): bool
+{
+    if (Database::isJsonMode()) {
+        return false;
+    }
+    $pdo = Database::getConnection();
+    sksdEnsureCbt2Tables($pdo);
+    $val = ($hiddenSinceMs === null || $hiddenSinceMs === '') ? null : (float)$hiddenSinceMs;
+    $stmt = $pdo->prepare("UPDATE `cbt2_cbt_durasi_siswa` SET `hidden_since_ms` = ? WHERE `id_siswa` = ? AND `id_jadwal` = ? AND `status` = 1");
+    $stmt->execute([$val, $idSiswa, $idJadwal]);
+    return $stmt->rowCount() > 0;
+}
+
+function sksdCbt2MysqlFinishExam(int $idSiswa, int $idJadwal, array $durUpdate, ?array $nilaiRow, ?array $logRow): bool
+{
+    if (Database::isJsonMode()) {
+        return false;
+    }
+    $pdo = Database::getConnection();
+    sksdEnsureCbt2Tables($pdo);
+    $schemas = sksdCbt2TableSchemas();
+    $startedTx = false;
+    if (!$pdo->inTransaction()) {
+        $pdo->beginTransaction();
+        $startedTx = true;
+    }
+    try {
+        $dStmt = $pdo->prepare(
+            "UPDATE `cbt2_cbt_durasi_siswa`
+             SET `status` = 2, `selesai` = ?, `exam_session_id` = '', `hidden_since_ms` = NULL,
+                 `auto_finish_reason` = ?, `lama_ujian` = ?
+             WHERE `id_siswa` = ? AND `id_jadwal` = ?"
+        );
+        $dStmt->execute([
+            (string)($durUpdate['selesai'] ?? date('Y-m-d H:i:s')),
+            (string)($durUpdate['auto_finish_reason'] ?? ''),
+            (string)($durUpdate['lama_ujian'] ?? '00:00:00'),
+            $idSiswa,
+            $idJadwal,
+        ]);
+
+        if (is_array($nilaiRow)) {
+            $nChk = $pdo->prepare("SELECT `id_nilai` FROM `cbt2_cbt_nilai` WHERE `id_siswa` = ? AND `id_jadwal` = ? LIMIT 1 FOR UPDATE");
+            $nChk->execute([$idSiswa, $idJadwal]);
+            $existingId = $nChk->fetchColumn();
+            $nChk->closeCursor();
+            $nCols = array_keys($schemas['cbt_nilai']);
+            if ($existingId !== false) {
+                $sets = [];
+                $vals = [];
+                foreach ($nCols as $c) {
+                    if ($c === 'id_nilai') continue;
+                    $sets[] = "`{$c}` = ?";
+                    $v = $nilaiRow[$c] ?? null;
+                    $vals[] = $schemas['cbt_nilai'][$c] === 'double'
+                        ? (is_numeric($v) ? (float)$v : 0)
+                        : ($v === null ? '' : (string)$v);
+                }
+                $vals[] = $idSiswa;
+                $vals[] = $idJadwal;
+                $nUpd = $pdo->prepare("UPDATE `cbt2_cbt_nilai` SET " . implode(', ', $sets) . " WHERE `id_siswa` = ? AND `id_jadwal` = ?");
+                $nUpd->execute($vals);
+            } else {
+                $maxN = (int)$pdo->query("SELECT COALESCE(MAX(`id_nilai`), 0) FROM `cbt2_cbt_nilai`")->fetchColumn();
+                $nilaiRow['id_nilai'] = $maxN + 1;
+                $colSql = implode(', ', array_map(static fn (string $c): string => "`{$c}`", $nCols));
+                $place = implode(', ', array_fill(0, count($nCols), '?'));
+                $nIns = $pdo->prepare("INSERT INTO `cbt2_cbt_nilai` ({$colSql}) VALUES ({$place})");
+                $vals = [];
+                foreach ($nCols as $c) {
+                    $v = $nilaiRow[$c] ?? null;
+                    $vals[] = $schemas['cbt_nilai'][$c] === 'double'
+                        ? (is_numeric($v) ? (float)$v : 0)
+                        : ($v === null ? '' : (string)$v);
+                }
+                $nIns->execute($vals);
+            }
+        }
+
+        if (is_array($logRow)) {
+            $maxL = (int)$pdo->query("SELECT COALESCE(MAX(`id_log`), 0) FROM `cbt2_log_ujian`")->fetchColumn();
+            $logRow['id_log'] = $maxL + 1;
+            $lCols = array_keys($schemas['log_ujian']);
+            $colSql = implode(', ', array_map(static fn (string $c): string => "`{$c}`", $lCols));
+            $place = implode(', ', array_fill(0, count($lCols), '?'));
+            $lIns = $pdo->prepare("INSERT INTO `cbt2_log_ujian` ({$colSql}) VALUES ({$place})");
+            $lVals = [];
+            foreach ($lCols as $c) {
+                $v = $logRow[$c] ?? null;
+                $lVals[] = $schemas['log_ujian'][$c] === 'double'
+                    ? (is_numeric($v) ? (float)$v : 0)
+                    : ($v === null ? '' : (string)$v);
+            }
+            $lIns->execute($lVals);
+            // Pangkas log lama agar tidak membengkak (simpan maks 500 entri terbaru)
+            $pdo->exec("DELETE FROM `cbt2_log_ujian` WHERE `id_log` <= " . max(0, $maxL + 1 - 500));
+        }
+
+        if ($startedTx && $pdo->inTransaction()) {
+            $pdo->commit();
+        }
+        return true;
+    } catch (Throwable $e) {
+        if ($startedTx && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
     }
 }
 

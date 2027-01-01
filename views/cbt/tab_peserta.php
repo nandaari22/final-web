@@ -947,6 +947,113 @@ $staffStudentsPicker = $cbtStudentPayload['students'] ?? [];
     }
   }
 
+  let cbtQueueFlushTimer = null;
+  let cbtQueueFlushing = false;
+
+  function getCbtQueueKey() {
+    if (!studentObj || !examState.exam) return '';
+    return 'cbt_pending_q_' + studentObj.XNomerUjian + '_' + String(examState.exam.XTokenUjian || '').toUpperCase();
+  }
+
+  function loadCbtPendingQueue() {
+    const k = getCbtQueueKey();
+    if (!k) return {};
+    try {
+      const parsed = JSON.parse(localStorage.getItem(k) || '{}');
+      return (parsed && typeof parsed === 'object') ? parsed : {};
+    } catch (_) { return {}; }
+  }
+
+  function saveCbtPendingQueue(qMap) {
+    const k = getCbtQueueKey();
+    if (!k) return;
+    try {
+      if (!qMap || Object.keys(qMap).length === 0) localStorage.removeItem(k);
+      else localStorage.setItem(k, JSON.stringify(qMap));
+    } catch (_) {}
+    updateCbtSyncStatusDom();
+  }
+
+  function enqueueCbtPending(kind, urut, payload) {
+    const qMap = loadCbtPendingQueue();
+    qMap[kind + ':' + String(urut)] = { kind, urut: Number(urut), payload, ts: Date.now() };
+    saveCbtPendingQueue(qMap);
+  }
+
+  function dequeueCbtPending(kind, urut) {
+    const qMap = loadCbtPendingQueue();
+    const key = kind + ':' + String(urut);
+    if (key in qMap) {
+      delete qMap[key];
+      saveCbtPendingQueue(qMap);
+    }
+  }
+
+  function updateCbtSyncStatusDom() {
+    const el = document.getElementById('cbtSyncStatusBadge');
+    if (!el) return;
+    const pendingCount = Object.keys(loadCbtPendingQueue()).length;
+    if (pendingCount > 0) {
+      el.className = 'text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 whitespace-nowrap';
+      el.textContent = (navigator.onLine === false ? 'Offline · ' : 'Mengirim ulang · ') + pendingCount + ' tertunda';
+      el.classList.remove('hidden');
+    } else if (navigator.onLine === false) {
+      el.className = 'text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 whitespace-nowrap';
+      el.textContent = 'Koneksi terputus';
+      el.classList.remove('hidden');
+    } else {
+      el.classList.add('hidden');
+      el.textContent = '';
+    }
+  }
+
+  async function flushCbtPendingQueue() {
+    if (cbtQueueFlushing || !studentObj || !examState.exam) return;
+    const qMap = loadCbtPendingQueue();
+    const entries = Object.entries(qMap);
+    if (entries.length === 0) {
+      updateCbtSyncStatusDom();
+      return;
+    }
+    cbtQueueFlushing = true;
+    try {
+      for (const [k, item] of entries) {
+        if (!item || !item.payload) {
+          delete qMap[k];
+          continue;
+        }
+        try {
+          await C.cbtApi(item.kind === 'ragu' ? 'save_ragu' : 'save_answer', {
+            method: 'POST',
+            body: JSON.stringify(item.payload)
+          });
+          delete qMap[k];
+        } catch (err) {
+          const msg = String((err && err.message) || '');
+          if (msg.includes('sudah selesai') || msg.includes('Waktu ujian telah habis')) {
+            delete qMap[k];
+            saveCbtPendingQueue(qMap);
+            void submitFinishExam(msg);
+            return;
+          }
+          break;
+        }
+      }
+      saveCbtPendingQueue(qMap);
+    } finally {
+      cbtQueueFlushing = false;
+    }
+  }
+
+  function handleCbtOnlineEvent() {
+    updateCbtSyncStatusDom();
+    void flushCbtPendingQueue();
+  }
+
+  function handleCbtOfflineEvent() {
+    updateCbtSyncStatusDom();
+  }
+
   function syncWallClockPhp() {
     if (!examState.isExamActive || !examState.examEndMs || examState.finishing) return;
     examState.remainingSec = Math.max(0, Math.ceil((examState.examEndMs - Date.now()) / 1000));
@@ -955,15 +1062,25 @@ $staffStudentsPicker = $cbtStudentPayload['students'] ?? [];
       void submitFinishExam('Waktu ujian telah habis.');
       return;
     }
-    if (examState.remainingSec % 15 === 0 && examState.remainingSec !== lastHeartbeatSec && studentObj && examState.exam) {
+    if (examState.remainingSec % 30 === 0 && examState.remainingSec !== lastHeartbeatSec && studentObj && examState.exam) {
       lastHeartbeatSec = examState.remainingSec;
       C.cbtApi('exam_heartbeat', {
         method: 'POST',
         body: JSON.stringify({
           nomerUjian: studentObj.XNomerUjian,
-          token: examState.exam.XTokenUjian,
-          sisaWaktu: formatSeconds(examState.remainingSec)
+          token: examState.exam.XTokenUjian
         })
+      }).then((res) => {
+        if (!res || !examState.isExamActive || examState.finishing) return;
+        if (res.status === '9' || res.expired === true) {
+          void submitFinishExam('Waktu ujian telah berakhir atau diselesaikan oleh proktor.');
+          return;
+        }
+        if (typeof res.remainingSec === 'number' && Number.isFinite(res.remainingSec)) {
+          examState.remainingSec = Math.max(0, Math.floor(res.remainingSec));
+          examState.examEndMs = Date.now() + (examState.remainingSec * 1000);
+          syncExamTimerDom();
+        }
       }).catch(() => {});
     }
   }
@@ -1411,6 +1528,12 @@ $staffStudentsPicker = $cbtStudentPayload['students'] ?? [];
       window.removeEventListener('pagehide', onExamPageHide);
       window.removeEventListener('keydown', onExamKeyDown, true);
       document.removeEventListener('contextmenu', onExamContextMenu);
+      window.removeEventListener('online', handleCbtOnlineEvent);
+      window.removeEventListener('offline', handleCbtOfflineEvent);
+    }
+    if (cbtQueueFlushTimer) {
+      clearInterval(cbtQueueFlushTimer);
+      cbtQueueFlushTimer = null;
     }
   }
 
@@ -1437,6 +1560,9 @@ $staffStudentsPicker = $cbtStudentPayload['students'] ?? [];
     examState.finishing = true;
     stopExamTimer();
 
+    // Kirim ulang semua jawaban tertunda sebelum menyelesaikan ujian
+    try { await flushCbtPendingQueue(); } catch (_) {}
+
     try {
       if (studentObj && examState.exam) {
         sessionStorage.removeItem('cbt_idx_' + studentObj.XNomerUjian + '_' + examState.exam.XTokenUjian);
@@ -1444,12 +1570,15 @@ $staffStudentsPicker = $cbtStudentPayload['students'] ?? [];
     } catch (_) {}
 
     let n = null;
+    let hideScore = false;
     try {
       const res = await C.cbtApi('finish_exam', {
         method: 'POST',
         body: JSON.stringify({ nomerUjian: studentObj.XNomerUjian, token: examState.exam.XTokenUjian })
       });
       n = res.nilai || null;
+      hideScore = !!res.hideScore;
+      saveCbtPendingQueue({});
     } catch (err) {
       if (!forcedReason) {
         examState.finishing = false;
@@ -1487,14 +1616,16 @@ $staffStudentsPicker = $cbtStudentPayload['students'] ?? [];
           '<i data-lucide="shield-alert" class="w-4 h-4 text-rose-600 shrink-0 mt-0.5"></i><span>' + C.esc(reasonText) + '</span></div>'
         : '') +
       '<p class="text-sm text-slate-600 leading-relaxed">Terima kasih <strong class="text-slate-900">' + C.esc(studentObj.XNamaSiswa) + '</strong> (' + C.esc(studentObj.XNomerUjian) + '). Seluruh jawaban terakhir Anda untuk <strong class="text-slate-900">' + C.esc(mapelLabel) + '</strong> telah tersimpan dengan aman.</p>' +
-      (n
+      (n && !hideScore
         ? '<div class="grid grid-cols-2 sm:grid-cols-4 gap-3">' +
           '<div class="bg-emerald-50 border border-emerald-200/80 rounded-xl p-4"><div class="text-xs font-medium text-emerald-700">Benar</div><div class="text-2xl font-extrabold text-emerald-700 tabular-nums mt-1">' + C.esc(n.XBenar ?? 0) + '</div></div>' +
           '<div class="bg-rose-50 border border-rose-200/80 rounded-xl p-4"><div class="text-xs font-medium text-rose-700">Salah</div><div class="text-2xl font-extrabold text-rose-700 tabular-nums mt-1">' + C.esc(n.XSalah ?? 0) + '</div></div>' +
           '<div class="bg-indigo-50 border border-indigo-200/80 rounded-xl p-4"><div class="text-xs font-medium text-indigo-700">Nilai PG</div><div class="text-2xl font-extrabold text-indigo-700 tabular-nums mt-1">' + C.esc(n.XNilai ?? 0) + '</div></div>' +
           '<div class="bg-gradient-to-br from-sky-500 to-indigo-600 rounded-xl p-4 text-white shadow-xs"><div class="text-xs font-medium text-sky-100">Total</div><div class="text-2xl font-extrabold tabular-nums mt-1">' + C.esc(n.XTotalNilai ?? 0) + '</div></div>' +
           '</div>'
-        : '') +
+        : (hideScore
+          ? '<div class="bg-slate-50 border border-slate-200/80 rounded-xl p-4 text-xs text-slate-600">Nilai ujian akan diumumkan oleh guru/proktor setelah proses koreksi selesai.</div>'
+          : '')) +
       '<p class="text-xs text-slate-500">Nilai soal esai (jika tersedia) akan dikoreksi oleh guru pengampu.</p>' +
       '<div class="flex flex-wrap gap-3 pt-1">' +
       '<button type="button" id="cbtBackConfirm" class="flex-1 bg-gradient-to-r from-indigo-600 via-sky-600 to-teal-500 hover:from-indigo-700 hover:via-sky-700 hover:to-teal-600 text-white font-bold py-2.5 px-5 rounded-xl text-sm transition-all cursor-pointer shadow-sm whitespace-nowrap">Kembali ke Konfirmasi</button>' +
@@ -1511,6 +1642,16 @@ $staffStudentsPicker = $cbtStudentPayload['students'] ?? [];
     stopExamTimer();
     lastHeartbeatSec = -1;
     examTimerId = setInterval(syncWallClockPhp, 1000);
+    window.addEventListener('online', handleCbtOnlineEvent);
+    window.addEventListener('offline', handleCbtOfflineEvent);
+    if (cbtQueueFlushTimer) clearInterval(cbtQueueFlushTimer);
+    cbtQueueFlushTimer = setInterval(() => {
+      if (Object.keys(loadCbtPendingQueue()).length > 0 && navigator.onLine !== false) {
+        void flushCbtPendingQueue();
+      }
+    }, 8000);
+    updateCbtSyncStatusDom();
+    void flushCbtPendingQueue();
   }
 
   function renderExamItem(preserveScroll) {
@@ -1624,6 +1765,7 @@ $staffStudentsPicker = $cbtStudentPayload['students'] ?? [];
       '<div class="text-xs text-slate-500 mt-0.5 truncate">' + C.esc(studentObj.XNamaSiswa) + ' <span class="mx-1 text-slate-300">&middot;</span> ' + C.esc(studentObj.XNomerUjian) +
       (resolvedClassName ? ' <span class="mx-1 text-slate-300">&middot;</span> ' + C.esc(resolvedClassName) : '') + '</div></div></div>' +
       '<div class="flex items-center gap-2 sm:gap-3 shrink-0 ml-auto">' +
+      '<span id="cbtSyncStatusBadge" class="hidden"></span>' +
       '<div class="hidden md:flex flex-col items-end gap-1 w-32">' +
       '<div class="text-[11px] font-semibold text-slate-600 tabular-nums">Progres ' + progressPct + '%</div>' +
       '<div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden"><div class="h-full bg-gradient-to-r from-emerald-500 via-teal-500 to-sky-500 transition-all duration-300" style="width:' + progressPct + '%"></div></div></div>' +
@@ -1698,14 +1840,23 @@ $staffStudentsPicker = $cbtStudentPayload['students'] ?? [];
       btn.onclick = async () => {
         const letter = btn.dataset.opt;
         ans.XJawaban = letter;
+        const payload = { nomerUjian: studentObj.XNomerUjian, token: examState.exam.XTokenUjian, urut: ans.Urut, jawaban: letter };
         renderExamItem(true);
+        updateCbtSyncStatusDom();
         try {
           await C.cbtApi('save_answer', {
             method: 'POST',
-            body: JSON.stringify({ nomerUjian: studentObj.XNomerUjian, token: examState.exam.XTokenUjian, urut: ans.Urut, jawaban: letter })
+            body: JSON.stringify(payload)
           });
+          dequeueCbtPending('answer', ans.Urut);
         } catch (err) {
-          C.cbtFlash((err && err.message) ? err.message : 'Gagal menyimpan jawaban.', 'error');
+          const msg = (err && err.message) ? err.message : 'Gagal menyimpan jawaban.';
+          if (msg.includes('sudah selesai') || msg.includes('Waktu ujian telah habis')) {
+            void submitFinishExam(msg);
+            return;
+          }
+          enqueueCbtPending('answer', ans.Urut, payload);
+          C.cbtFlash('Koneksi bermasalah. Jawaban disimpan sementara & akan dikirim ulang otomatis.', 'error');
         }
       };
     });
@@ -1715,13 +1866,21 @@ $staffStudentsPicker = $cbtStudentPayload['students'] ?? [];
       essay.oninput = () => { ans.XJawabanEsai = essay.value; };
       essay.onblur = async () => {
         ans.XJawabanEsai = essay.value;
+        const payload = { nomerUjian: studentObj.XNomerUjian, token: examState.exam.XTokenUjian, urut: ans.Urut, jawaban: essay.value };
         try {
           await C.cbtApi('save_answer', {
             method: 'POST',
-            body: JSON.stringify({ nomerUjian: studentObj.XNomerUjian, token: examState.exam.XTokenUjian, urut: ans.Urut, jawaban: essay.value })
+            body: JSON.stringify(payload)
           });
+          dequeueCbtPending('answer', ans.Urut);
         } catch (err) {
-          C.cbtFlash((err && err.message) ? err.message : 'Gagal menyimpan jawaban esai.', 'error');
+          const msg = (err && err.message) ? err.message : 'Gagal menyimpan jawaban esai.';
+          if (msg.includes('sudah selesai') || msg.includes('Waktu ujian telah habis')) {
+            void submitFinishExam(msg);
+            return;
+          }
+          enqueueCbtPending('answer', ans.Urut, payload);
+          C.cbtFlash('Koneksi bermasalah. Jawaban esai disimpan sementara & akan dikirim ulang otomatis.', 'error');
         }
       };
     }
@@ -1734,14 +1893,22 @@ $staffStudentsPicker = $cbtStudentPayload['students'] ?? [];
     const raguCheck = document.getElementById('cbtRaguCheck');
     if (raguCheck) raguCheck.onchange = async () => {
       ans.XRagu = raguCheck.checked ? '1' : '0';
+      const payload = { nomerUjian: studentObj.XNomerUjian, token: examState.exam.XTokenUjian, urut: ans.Urut, ragu: ans.XRagu === '1' };
       renderExamItem(true);
+      updateCbtSyncStatusDom();
       try {
         await C.cbtApi('save_ragu', {
           method: 'POST',
-          body: JSON.stringify({ nomerUjian: studentObj.XNomerUjian, token: examState.exam.XTokenUjian, urut: ans.Urut, ragu: ans.XRagu === '1' })
+          body: JSON.stringify(payload)
         });
+        dequeueCbtPending('ragu', ans.Urut);
       } catch (err) {
-        C.cbtFlash((err && err.message) ? err.message : 'Gagal menyimpan status ragu-ragu.', 'error');
+        const msg = (err && err.message) ? err.message : 'Gagal menyimpan status ragu-ragu.';
+        if (msg.includes('sudah selesai')) {
+          void submitFinishExam(msg);
+          return;
+        }
+        enqueueCbtPending('ragu', ans.Urut, payload);
       }
     };
 
@@ -1831,7 +1998,8 @@ $staffStudentsPicker = $cbtStudentPayload['students'] ?? [];
         }
       } catch (_) {}
 
-      const initialRem = (savedSec > 0 && savedSec <= baseSec) ? savedSec : baseSec;
+      const serverRem = (typeof started.remainingSec === 'number' && Number.isFinite(started.remainingSec)) ? Math.max(0, Math.floor(started.remainingSec)) : null;
+      const initialRem = serverRem !== null ? serverRem : ((savedSec > 0 && savedSec <= baseSec) ? savedSec : baseSec);
       examState.exam = started.exam;
       examState.items = loadedItems;
       examState.idx = resumeIdx;
