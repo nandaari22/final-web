@@ -227,12 +227,24 @@ function cbtResolveOwnStudentNomer(array $db, array $user): ?string
 
     if ($studentId !== '') {
         try {
-            $master = SchoolRepository::getStateForSections(['students']);
-            foreach (($master['students'] ?? []) as $st) {
-                if ((string)($st['id'] ?? '') === $studentId) {
-                    $nisCandidate = trim((string)($st['nis'] ?? $nisCandidate));
-                    $nameCandidate = trim((string)($st['name'] ?? $nameCandidate));
-                    break;
+            if (!Database::isJsonMode()) {
+                $pdo = Database::getConnection();
+                $stStmt = $pdo->prepare('SELECT `nis`, `name` FROM `students` WHERE `id` = ? LIMIT 1');
+                $stStmt->execute([$studentId]);
+                $stRow = $stStmt->fetch(PDO::FETCH_ASSOC);
+                $stStmt->closeCursor();
+                if ($stRow) {
+                    $nisCandidate = trim((string)($stRow['nis'] ?? $nisCandidate));
+                    $nameCandidate = trim((string)($stRow['name'] ?? $nameCandidate));
+                }
+            } else {
+                $master = SchoolRepository::getStateForSections(['students']);
+                foreach (($master['students'] ?? []) as $st) {
+                    if ((string)($st['id'] ?? '') === $studentId) {
+                        $nisCandidate = trim((string)($st['nis'] ?? $nisCandidate));
+                        $nameCandidate = trim((string)($st['name'] ?? $nameCandidate));
+                        break;
+                    }
                 }
             }
         } catch (Throwable $e) {
@@ -257,6 +269,64 @@ function cbtResolveOwnStudentNomer(array $db, array $user): ?string
             if (strtolower(trim((string)($s['XNamaSiswa'] ?? ''))) === $nameLower) {
                 return (string)$s['XNomerUjian'];
             }
+        }
+    }
+    return $nisCandidate !== '' ? $nisCandidate : null;
+}
+
+function cbtResolveOwnStudentNomerFast(array $user): ?string
+{
+    if (Database::isJsonMode()) {
+        return null;
+    }
+    $studentId = trim((string)($user['studentId'] ?? ''));
+    $nisCandidate = trim((string)($user['username'] ?? ''));
+    $nameCandidate = trim((string)($user['name'] ?? ''));
+
+    $pdo = Database::getConnection();
+    sksdEnsureCbtTables($pdo);
+
+    if ($studentId !== '') {
+        try {
+            $stStmt = $pdo->prepare('SELECT `nis`, `name` FROM `students` WHERE `id` = ? LIMIT 1');
+            $stStmt->execute([$studentId]);
+            $stRow = $stStmt->fetch(PDO::FETCH_ASSOC);
+            $stStmt->closeCursor();
+            if ($stRow) {
+                $nisCandidate = trim((string)($stRow['nis'] ?? $nisCandidate));
+                $nameCandidate = trim((string)($stRow['name'] ?? $nameCandidate));
+            }
+        } catch (Throwable $e) {
+            // Fallback ke data sesi
+        }
+    }
+
+    $nisLower = strtolower($nisCandidate);
+    $nameLower = strtolower($nameCandidate);
+    if ($nisLower !== '') {
+        $q = $pdo->prepare(
+            'SELECT `XNomerUjian` FROM `cbt_siswa`
+             WHERE LOWER(TRIM(`XNomerUjian`)) = ? OR LOWER(TRIM(`XNIK`)) = ?
+             LIMIT 1'
+        );
+        $q->execute([$nisLower, $nisLower]);
+        $found = $q->fetchColumn();
+        $q->closeCursor();
+        if (is_string($found) && $found !== '') {
+            return $found;
+        }
+    }
+    if ($nameLower !== '') {
+        $q = $pdo->prepare(
+            'SELECT `XNomerUjian` FROM `cbt_siswa`
+             WHERE LOWER(TRIM(`XNamaSiswa`)) = ?
+             LIMIT 1'
+        );
+        $q->execute([$nameLower]);
+        $found = $q->fetchColumn();
+        $q->closeCursor();
+        if (is_string($found) && $found !== '') {
+            return $found;
         }
     }
     return $nisCandidate !== '' ? $nisCandidate : null;

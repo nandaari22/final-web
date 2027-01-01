@@ -252,9 +252,36 @@ function connectMysqlPdo(?string $dbName): PDO
 
 final class Database
 {
+    private const SCHEMA_BOOT_VERSION = '2027-01-01-cbt-v3';
     private static ?PDO $pdo = null;
     private static bool $schemaChecked = false;
+    private static bool $schemaBootVerified = false;
     private static ?string $activeDriver = null;
+
+    public static function isSchemaBootVerified(): bool
+    {
+        return self::$schemaBootVerified;
+    }
+
+    public static function invalidateSchemaBootCache(): void
+    {
+        self::$schemaBootVerified = false;
+        self::$schemaChecked = false;
+        $stampPath = self::getJsonDataDir() . '/.schema_boot.stamp';
+        if (@is_file($stampPath)) {
+            @unlink($stampPath);
+        }
+    }
+
+    private static function schemaBootStampPath(): string
+    {
+        return self::getJsonDataDir() . '/.schema_boot.stamp';
+    }
+
+    private static function schemaBootSignature(): string
+    {
+        return hash('sha256', DB_HOST . '|' . DB_NAME . '|' . self::SCHEMA_BOOT_VERSION);
+    }
 
     public static function connect(bool $withDatabase = true): PDO
     {
@@ -380,12 +407,34 @@ final class Database
     private static function ensureTablesExist(PDO $pdo): void
     {
         try {
+            $stampPath = self::schemaBootStampPath();
+            $expectedSig = self::schemaBootSignature();
+            if (@is_file($stampPath) && trim((string)@file_get_contents($stampPath)) === $expectedSig) {
+                $tChk = $pdo->query(
+                    "SELECT COUNT(*) FROM `information_schema`.`tables`
+                     WHERE `table_schema` = DATABASE()
+                       AND `table_name` IN ('users', 'online_presence', 'cbt_siswa_ujian', 'cbt2_cbt_durasi_siswa')"
+                );
+                if ($tChk && (int)$tChk->fetchColumn() >= 4) {
+                    $tChk->closeCursor();
+                    self::$schemaBootVerified = true;
+                    return;
+                }
+                if ($tChk) {
+                    $tChk->closeCursor();
+                }
+            }
             $stmt = $pdo->query("SHOW TABLES LIKE 'users'");
             if (!$stmt || !$stmt->fetchColumn()) {
                 self::installSchemaAndSeed();
+                self::ensureSchemaColumns($pdo);
+                self::$schemaBootVerified = true;
+                @file_put_contents($stampPath, $expectedSig, LOCK_EX);
                 return;
             }
             self::ensureSchemaColumns($pdo);
+            self::$schemaBootVerified = true;
+            @file_put_contents($stampPath, $expectedSig, LOCK_EX);
         } catch (Throwable $e) {
             // Abaikan error pengecekan awal; akan ditangani oleh install.php
         }

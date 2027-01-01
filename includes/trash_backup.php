@@ -1201,10 +1201,11 @@ function sksdNormalizeCbtDatabase(array $raw): array
     return $out;
 }
 
-function sksdEnsureCbtTables(PDO $pdo): void
+function sksdEnsureCbtTables(PDO $pdo, bool $force = false): void
 {
     static $ensured = false;
-    if ($ensured) {
+    if (!$force && ($ensured || (class_exists('Database') && Database::isSchemaBootVerified()))) {
+        $ensured = true;
         return;
     }
     $schemas = sksdCbtTableSchemas();
@@ -2196,10 +2197,11 @@ function sksdNormalizeCbt2Database(array $raw): array
     return $out;
 }
 
-function sksdEnsureCbt2Tables(PDO $pdo): void
+function sksdEnsureCbt2Tables(PDO $pdo, bool $force = false): void
 {
     static $ensured = false;
-    if ($ensured) {
+    if (!$force && ($ensured || (class_exists('Database') && Database::isSchemaBootVerified()))) {
+        $ensured = true;
         return;
     }
     $schemas = sksdCbt2TableSchemas();

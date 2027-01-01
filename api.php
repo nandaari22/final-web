@@ -90,6 +90,11 @@ try {
         if (!$activeUser) {
             jsonResponse(['ok' => false, 'expired' => true], 200);
         }
+        // Lepas session lock agar heartbeat tidak memblokir request CBT lain yang paralel
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            @session_write_close();
+        }
+        $compact = !empty($body['compact']);
         $sid = trim((string)($body['sessionId'] ?? ''));
         $menuLabel = trim((string)($body['activeMenuLabel'] ?? ''));
         $className = '';
@@ -115,6 +120,13 @@ try {
             }
         }
         presenceHeartbeat($sid, $activeUser, $className, $menuLabel);
+        if ($compact) {
+            jsonResponse([
+                'ok' => true,
+                'compact' => true,
+                'siteUrl' => APP_CANONICAL_URL,
+            ]);
+        }
         jsonResponse([
             'ok' => true,
             'siteUrl' => APP_CANONICAL_URL,

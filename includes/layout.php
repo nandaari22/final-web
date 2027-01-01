@@ -686,8 +686,10 @@ function renderLayoutStart(array $user, string $effectiveMenu, string $activeNav
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+  <?php if (!$isStudentPortal): ?>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
+  <?php endif; ?>
   <link rel="stylesheet" href="assets/katex/katex.min.css" onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css';">
   <script src="assets/katex/katex.min.js" onerror="if(!window.__katexFallbackTried){window.__katexFallbackTried=true;var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js';s.onload=function(){if(typeof window.cbt2RenderMathAll==='function')window.cbt2RenderMathAll();if(window.CBT_APP&&typeof window.CBT_APP.upgradePhpMathBlocks==='function')window.CBT_APP.upgradePhpMathBlocks(document);};document.head.appendChild(s);}"></script>
   <style>
@@ -2607,15 +2609,19 @@ function renderLayoutEnd(): void
 
       <?php
       $initialPresenceSummary = null;
-      try {
-          if (function_exists('presenceGetSummary')) {
-              $snap = presenceGetSummary();
-              if (is_array($snap) && (int)($snap['totalOnline'] ?? 0) > 0) {
-                  $initialPresenceSummary = $snap;
+      $cuInfo = is_array($GLOBALS['__SKSD_CURRENT_USER_INFO'] ?? null) ? $GLOBALS['__SKSD_CURRENT_USER_INFO'] : [];
+      $skipInitialPresence = (($cuInfo['role'] ?? '') === 'siswa') && str_starts_with((string)($cuInfo['activeMenu'] ?? ''), 'ujian-cbt');
+      if (!$skipInitialPresence) {
+          try {
+              if (function_exists('presenceGetSummary')) {
+                  $snap = presenceGetSummary();
+                  if (is_array($snap) && (int)($snap['totalOnline'] ?? 0) > 0) {
+                      $initialPresenceSummary = $snap;
+                  }
               }
+          } catch (Throwable $e) {
+              $initialPresenceSummary = null;
           }
-      } catch (Throwable $e) {
-          $initialPresenceSummary = null;
       }
       ?>
       if (!window.__SKSD_PRESENCE) {

@@ -41,14 +41,100 @@ function handleCbt2ExamApi(string $action, string $method): bool
     }
 
     $body = getJsonBody();
-    $db = cbt2LoadDb();
+    $useMysqlFastPath = class_exists('Database')
+        && !Database::isJsonMode()
+        && in_array($action, ['cbt2_exam_answer', 'cbt2_exam_sleep', 'cbt2_exam_finish'], true);
+
+    $db = $useMysqlFastPath ? [] : cbt2LoadDb();
     // Sinkronisasi master hanya saat memulai ujian (bukan di setiap klik jawaban/sleep)
-    if ($action === 'cbt2_exam_start' && class_exists('SchoolRepository')) {
+    if (!$useMysqlFastPath && $action === 'cbt2_exam_start' && class_exists('SchoolRepository')) {
         $mainState = SchoolRepository::getStateForMenu('ujian-cbt-2-siswa-cbt');
         if (is_array($mainState)) {
             cbt2SyncFromMainState($db, $mainState);
         }
     }
+
+    $castCbt2Row = static function (string $key, array $r): array {
+        $schemas = function_exists('sksdCbt2TableSchemas') ? sksdCbt2TableSchemas() : [];
+        $colMap = $schemas[$key] ?? [];
+        if (!$colMap) {
+            return $r;
+        }
+        $jsonCols = (function_exists('sksdCbt2JsonColumnMap') ? (sksdCbt2JsonColumnMap()[$key] ?? []) : []);
+        $nullCols = (function_exists('sksdCbt2NullableColumns') ? (sksdCbt2NullableColumns()[$key] ?? []) : []);
+        $item = [];
+        foreach ($colMap as $col => $type) {
+            $v = array_key_exists($col, $r) ? $r[$col] : null;
+            if ($type === 'double') {
+                if ($v === null || $v === '') {
+                    $item[$col] = isset($nullCols[$col]) ? null : 0;
+                } else {
+                    $num = (float)$v;
+                    $item[$col] = fmod($num, 1.0) === 0.0 ? (int)$num : $num;
+                }
+            } elseif (isset($jsonCols[$col])) {
+                $decodedJson = is_string($v) && trim($v) !== '' ? json_decode($v, true) : null;
+                $item[$col] = is_array($decodedJson) ? $decodedJson : [];
+            } else {
+                if ($v === null && isset($nullCols[$col])) {
+                    $item[$col] = null;
+                } else {
+                    $item[$col] = $v === null ? '' : (string)$v;
+                }
+            }
+        }
+        return $item;
+    };
+
+    $queryCbt2Rows = static function (PDO $pdo, string $key, string $whereSql = '', array $params = []) use ($castCbt2Row): array {
+        if (function_exists('sksdEnsureCbt2Tables')) {
+            sksdEnsureCbt2Tables($pdo);
+        }
+        $tbl = 'cbt2_' . $key;
+        $stmt = $pdo->prepare("SELECT * FROM `{$tbl}` {$whereSql}");
+        $stmt->execute($params);
+        $rows = [];
+        while ($r = $stmt->fetch(PDO::FETCH_ASSOC)) {
+            $rows[] = $castCbt2Row($key, $r);
+        }
+        $stmt->closeCursor();
+        return $rows;
+    };
+
+    $resolveMysqlSiswaId = static function (PDO $pdo) use ($role, $me, $body): int {
+        if (function_exists('sksdEnsureCbt2Tables')) {
+            sksdEnsureCbt2Tables($pdo);
+        }
+        if ($role === 'siswa') {
+            $studentId = trim((string)($me['studentId'] ?? ''));
+            if ($studentId !== '') {
+                $st = $pdo->prepare('SELECT `id_siswa` FROM `cbt2_master_siswa` WHERE `uid` = ? LIMIT 1');
+                $st->execute(['uid-main-' . $studentId]);
+                $val = $st->fetchColumn();
+                $st->closeCursor();
+                if ($val !== false && (int)$val > 0) {
+                    return (int)$val;
+                }
+            }
+            $username = strtolower(trim((string)($me['username'] ?? '')));
+            if ($username !== '') {
+                $st = $pdo->prepare('SELECT `id_siswa` FROM `cbt2_master_siswa` WHERE LOWER(TRIM(`username`)) = ? OR LOWER(TRIM(`nis`)) = ? LIMIT 1');
+                $st->execute([$username, $username]);
+                $val = $st->fetchColumn();
+                $st->closeCursor();
+                if ($val !== false && (int)$val > 0) {
+                    return (int)$val;
+                }
+            }
+            return 0;
+        }
+        $reqSiswaId = (int)($body['id_siswa'] ?? 0);
+        if ($reqSiswaId > 0) {
+            return $reqSiswaId;
+        }
+        $val = $pdo->query('SELECT `id_siswa` FROM `cbt2_master_siswa` LIMIT 1')->fetchColumn();
+        return $val !== false ? (int)$val : 0;
+    };
 
     $tabId = trim((string)($_SERVER['HTTP_X_CBT2_TAB_ID'] ?? ($body['tab_id'] ?? '')));
     $nowStr = date('Y-m-d H:i:s');
@@ -617,6 +703,93 @@ function handleCbt2ExamApi(string $action, string $method): bool
         $idSoalSiswa = trim((string)($body['id_soal_siswa'] ?? ''));
         $idJadwal = (int)($body['id_jadwal'] ?? 0);
         $reqSiswaId = (int)($body['id_siswa'] ?? 0);
+
+        if ($useMysqlFastPath) {
+            $pdo = Database::getConnection();
+            $idSiswa = $resolveMysqlSiswaId($pdo);
+            if ($role === 'siswa' && $idSiswa <= 0) {
+                jsonResponse(['error' => 'Akses peserta ujian tidak valid.'], 403);
+            }
+
+            if ($idSiswa > 0 && $tabId !== '') {
+                $gStmt = $pdo->prepare(
+                    "SELECT d.`exam_session_id`
+                     FROM `cbt2_cbt_durasi_siswa` d
+                     INNER JOIN `cbt2_cbt_jadwal` j ON j.`id_jadwal` = d.`id_jadwal`
+                     WHERE d.`id_siswa` = ? AND d.`status` = 1 AND d.`reset` = 0 AND j.`reset_login` = 1"
+                );
+                $gStmt->execute([$idSiswa]);
+                $hasMismatch = false;
+                while ($gr = $gStmt->fetch(PDO::FETCH_ASSOC)) {
+                    $existingTab = trim((string)($gr['exam_session_id'] ?? ''));
+                    if ($existingTab !== '' && $existingTab !== $tabId) {
+                        $hasMismatch = true;
+                        break;
+                    }
+                }
+                $gStmt->closeCursor();
+                if ($hasMismatch) {
+                    $fullDb = cbt2LoadDb();
+                    $guardHit = cbt2EnforceExamGuards($fullDb, $idSiswa, $tabId, $idJadwal);
+                    if ($guardHit !== null) {
+                        $persistGuardHit($guardHit);
+                        jsonResponse([
+                            'error' => $guardHit['reason'],
+                            'autoFinished' => true,
+                            'durasi' => $guardHit['durasi'],
+                        ], 409);
+                    }
+                }
+            }
+
+            $durCheck = null;
+            $jadwalCheck = null;
+            if ($idJadwal > 0) {
+                $jRows = $queryCbt2Rows($pdo, 'cbt_jadwal', 'WHERE `id_jadwal` = ? LIMIT 1', [$idJadwal]);
+                $jadwalCheck = $jRows[0] ?? null;
+                if ($idSiswa > 0) {
+                    $dRows = $queryCbt2Rows($pdo, 'cbt_durasi_siswa', 'WHERE `id_siswa` = ? AND `id_jadwal` = ? LIMIT 1', [$idSiswa, $idJadwal]);
+                    $durCheck = $dRows[0] ?? null;
+                }
+            }
+            if ($durCheck !== null && (int)($durCheck['status'] ?? 0) === 2) {
+                jsonResponse(['error' => 'Ujian sudah selesai. Jawaban tidak dapat diubah.', 'autoFinished' => true], 409);
+            }
+            if ($role === 'siswa' && $durCheck !== null && $jadwalCheck !== null) {
+                $mulaiTs = strtotime(trim((string)($durCheck['mulai'] ?? '')));
+                $durSec = max(60, (int)($jadwalCheck['durasi_ujian'] ?? 60) * 60);
+                if ($mulaiTs !== false && time() > ($mulaiTs + $durSec + 60)) {
+                    jsonResponse(['error' => 'Waktu ujian telah habis. Jawaban ditolak oleh server.', 'autoFinished' => true], 409);
+                }
+            }
+
+            $updateFields = ['time_create' => $nowStr];
+            if (array_key_exists('jawaban_siswa', $body)) {
+                $updateFields['jawaban_siswa'] = is_string($body['jawaban_siswa']) ? $body['jawaban_siswa'] : (string)json_encode($body['jawaban_siswa']);
+            }
+            if (array_key_exists('jawaban_alias', $body)) {
+                $updateFields['jawaban_alias'] = (string)$body['jawaban_alias'];
+            }
+            if (array_key_exists('soal_end', $body)) {
+                $updateFields['soal_end'] = (int)$body['soal_end'];
+            }
+            $serverLama = ($durCheck !== null) ? $computeServerLama($durCheck, trim((string)($body['lama_ujian'] ?? ''))) : trim((string)($body['lama_ujian'] ?? ''));
+
+            $ssRows = $queryCbt2Rows($pdo, 'cbt_soal_siswa', 'WHERE `id_soal_siswa` = ? LIMIT 1', [$idSoalSiswa]);
+            if (count($ssRows) === 0) {
+                jsonResponse(['error' => 'Item soal peserta tidak ditemukan.'], 404);
+            }
+            $updatedSs = $ssRows[0];
+            if ($role === 'siswa' && (int)($updatedSs['id_siswa'] ?? 0) !== $idSiswa) {
+                jsonResponse(['error' => 'Tidak dapat mengubah jawaban peserta lain.'], 403);
+            }
+            foreach ($updateFields as $uk => $uv) {
+                $updatedSs[$uk] = $uv;
+            }
+            sksdCbt2MysqlUpdateAnswer($idSoalSiswa, $idSiswa, $idJadwal, $updateFields, $serverLama);
+            jsonResponse(['ok' => true, 'ss' => $updatedSs]);
+        }
+
         $idSiswa = cbt2ApiResolveSiswaId($db, $me, $reqSiswaId);
         if ($role === 'siswa' && $idSiswa <= 0) {
             jsonResponse(['error' => 'Akses peserta ujian tidak valid.'], 403);
@@ -727,6 +900,39 @@ function handleCbt2ExamApi(string $action, string $method): bool
     if ($action === 'cbt2_exam_sleep') {
         $idJadwal = (int)($body['id_jadwal'] ?? 0);
         $reqSiswaId = (int)($body['id_siswa'] ?? 0);
+
+        if ($useMysqlFastPath) {
+            $pdo = Database::getConnection();
+            $idSiswa = $resolveMysqlSiswaId($pdo);
+            if ($idSiswa <= 0) {
+                jsonResponse(['error' => 'Akses peserta ujian tidak valid.'], 403);
+            }
+            $durRows = $queryCbt2Rows($pdo, 'cbt_durasi_siswa', 'WHERE `id_siswa` = ? AND `id_jadwal` = ? LIMIT 1', [$idSiswa, $idJadwal]);
+            $durRow = $durRows[0] ?? null;
+            if ($durRow === null || (int)($durRow['status'] ?? 0) !== 1) {
+                $curStatus = $durRow !== null ? (int)($durRow['status'] ?? 0) : 0;
+                $curReason = $durRow !== null ? (string)($durRow['auto_finish_reason'] ?? '') : '';
+                jsonResponse(['ok' => true, 'autoFinished' => $curStatus === 2, 'reason' => $curReason]);
+            }
+            $jRows = $queryCbt2Rows($pdo, 'cbt_jadwal', 'WHERE `id_jadwal` = ? LIMIT 1', [$idJadwal]);
+            $sleepAllowed = isset($jRows[0]) && ((int)($jRows[0]['hp_sleep_2mnt'] ?? 0) === 1);
+            $nextHiddenMs = $durRow['hidden_since_ms'] ?? null;
+            if (!$sleepAllowed) {
+                $nextHiddenMs = null;
+            } else {
+                $nowMs = (int)round(microtime(true) * 1000);
+                $hiddenParam = $body['hidden_since_ms'] ?? null;
+                if ($hiddenParam === null || $hiddenParam === '') {
+                    $nextHiddenMs = null;
+                } elseif (empty($nextHiddenMs)) {
+                    $clientMs = is_numeric($hiddenParam) ? (int)$hiddenParam : $nowMs;
+                    $nextHiddenMs = min($clientMs, $nowMs);
+                }
+            }
+            sksdCbt2MysqlUpdateSleep($idSiswa, $idJadwal, $nextHiddenMs);
+            jsonResponse(['ok' => true, 'autoFinished' => false, 'sleepModeDisabled' => !$sleepAllowed]);
+        }
+
         $idSiswa = cbt2ApiResolveSiswaId($db, $me, $reqSiswaId);
         if ($idSiswa <= 0) {
             jsonResponse(['error' => 'Akses peserta ujian tidak valid.'], 403);
@@ -787,6 +993,90 @@ function handleCbt2ExamApi(string $action, string $method): bool
         $idJadwal = (int)($body['id_jadwal'] ?? 0);
         $reqSiswaId = (int)($body['id_siswa'] ?? 0);
         $reason = substr(trim((string)($body['reason'] ?? '')), 0, 250);
+
+        if ($useMysqlFastPath) {
+            $pdo = Database::getConnection();
+            $idSiswa = $resolveMysqlSiswaId($pdo);
+            if ($idSiswa <= 0) {
+                jsonResponse(['error' => 'Akses peserta ujian tidak valid.'], 403);
+            }
+
+            $jRows = $queryCbt2Rows($pdo, 'cbt_jadwal', 'WHERE `id_jadwal` = ? LIMIT 1', [$idJadwal]);
+            $jadwalRow = $jRows[0] ?? null;
+            $showScore = $jadwalRow !== null && ((int)($jadwalRow['hasil_tampil'] ?? 0) === 1);
+
+            $dRows = $queryCbt2Rows($pdo, 'cbt_durasi_siswa', 'WHERE `id_siswa` = ? AND `id_jadwal` = ? LIMIT 1', [$idSiswa, $idJadwal]);
+            $durRes = $dRows[0] ?? null;
+            $alreadyDone = $durRes !== null && ((int)($durRes['status'] ?? 0) === 2);
+            if ($alreadyDone) {
+                $nRows = $queryCbt2Rows($pdo, 'cbt_nilai', 'WHERE `id_siswa` = ? AND `id_jadwal` = ? LIMIT 1', [$idSiswa, $idJadwal]);
+                $existingNilai = $nRows[0] ?? null;
+                jsonResponse([
+                    'ok' => true,
+                    'alreadyFinished' => true,
+                    'durasi' => $durRes,
+                    'hasil_tampil' => $showScore ? 1 : 0,
+                    'nilai' => ($role === 'siswa' && !$showScore) ? null : $existingNilai,
+                    'total_nilai' => ($role === 'siswa' && !$showScore) ? null : (is_array($existingNilai) ? cbt2TotalScore($existingNilai) : 0),
+                ]);
+            }
+
+            if ($durRes !== null) {
+                $durRes['status'] = 2;
+                $durRes['selesai'] = $nowStr;
+                $durRes['exam_session_id'] = '';
+                $durRes['hidden_since_ms'] = null;
+                if ($reason !== '') {
+                    $durRes['auto_finish_reason'] = $reason;
+                }
+                $durRes['lama_ujian'] = $computeServerLama($durRes, trim((string)($body['lama_ujian'] ?? '')));
+            }
+
+            $bankId = $jadwalRow !== null ? (int)($jadwalRow['id_bank'] ?? 0) : 0;
+            $miniDb = [
+                'cbt_jadwal' => $jadwalRow !== null ? [$jadwalRow] : [],
+                'cbt_bank_soal' => $bankId > 0 ? $queryCbt2Rows($pdo, 'cbt_bank_soal', 'WHERE `id_bank` = ? LIMIT 1', [$bankId]) : [],
+                'cbt_soal' => $bankId > 0 ? $queryCbt2Rows($pdo, 'cbt_soal', 'WHERE `bank_id` = ?', [$bankId]) : [],
+                'cbt_soal_siswa' => $queryCbt2Rows($pdo, 'cbt_soal_siswa', 'WHERE `id_siswa` = ? AND `id_jadwal` = ?', [$idSiswa, $idJadwal]),
+                'cbt_nilai' => $queryCbt2Rows($pdo, 'cbt_nilai', 'WHERE `id_siswa` = ? AND `id_jadwal` = ? LIMIT 1', [$idSiswa, $idJadwal]),
+            ];
+            $nilai = cbt2RecalculateExamScore($miniDb, $idSiswa, $idJadwal);
+            $logRow = [
+                'id_log' => 0,
+                'log_time' => $nowStr,
+                'id_siswa' => $idSiswa,
+                'id_jadwal' => $idJadwal,
+                'log_type' => 2,
+                'log_desc' => $reason !== '' ? ('Ujian selesai otomatis: ' . $reason) : 'Menyelesaikan ujian',
+                'address' => cbt2ClientIp(),
+                'agent' => 'Browser',
+                'device' => 'Web',
+                'reset' => 0,
+                'finish_time' => $nowStr,
+            ];
+            $okFinish = sksdCbt2MysqlFinishExam(
+                $idSiswa,
+                $idJadwal,
+                [
+                    'selesai' => $nowStr,
+                    'auto_finish_reason' => (string)($durRes['auto_finish_reason'] ?? $reason),
+                    'lama_ujian' => (string)($durRes['lama_ujian'] ?? '00:00:00'),
+                ],
+                is_array($nilai) ? $nilai : null,
+                $logRow
+            );
+            if (!$okFinish) {
+                jsonResponse(['error' => 'Gagal menyimpan hasil ujian ke server. Silakan coba lagi.'], 500);
+            }
+            jsonResponse([
+                'ok' => true,
+                'durasi' => $durRes,
+                'hasil_tampil' => $showScore ? 1 : 0,
+                'nilai' => ($role === 'siswa' && !$showScore) ? null : $nilai,
+                'total_nilai' => ($role === 'siswa' && !$showScore) ? null : (is_array($nilai) ? cbt2TotalScore($nilai) : 0),
+            ]);
+        }
+
         $idSiswa = cbt2ApiResolveSiswaId($db, $me, $reqSiswaId);
         if ($idSiswa <= 0) {
             jsonResponse(['error' => 'Akses peserta ujian tidak valid.'], 403);

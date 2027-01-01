@@ -73,6 +73,22 @@ function cbtEnforceStudentOwnership(array $db, array $user, bool $isStaff, strin
     return $ownNomer;
 }
 
+function cbtEnforceStudentOwnershipFast(array $user, bool $isStaff, string $requestedNomer): string
+{
+    $cleanReq = trim($requestedNomer);
+    if ($isStaff) {
+        return $cleanReq;
+    }
+    $ownNomer = cbtResolveOwnStudentNomerFast($user);
+    if ($ownNomer === null || $ownNomer === '') {
+        cbtRespond(['error' => 'Identitas peserta didik tidak ditemukan.'], 403);
+    }
+    if ($cleanReq !== '' && strcasecmp($cleanReq, $ownNomer) !== 0) {
+        cbtRespond(['error' => 'Anda tidak diizinkan mengakses sesi peserta lain.'], 403);
+    }
+    return $ownNomer;
+}
+
 set_exception_handler(static function (Throwable $e): void {
     cbtRespond(['error' => $e->getMessage() ?: 'Terjadi kesalahan server CBT.'], 500);
 });
@@ -124,7 +140,9 @@ $cbtArchive = static function (string $categoryLabel, string $title, string $det
 $dbFile = Database::getJsonDataDir() . '/cbt_database.json';
 
 $action = trim((string)($_GET['action'] ?? 'bootstrap'));
-$db = cbtLoadDb($dbFile);
+$fastHotActions = ['exam_heartbeat', 'save_answer', 'save_ragu', 'finish_exam'];
+$useMysqlFastPath = !Database::isJsonMode() && in_array($action, $fastHotActions, true);
+$db = $useMysqlFastPath ? [] : cbtLoadDb($dbFile);
 $body = cbtReadBody();
 
 switch ($action) {
@@ -187,8 +205,42 @@ switch ($action) {
         break;
 
     case 'exam_heartbeat':
-        $nomerUjian = cbtEnforceStudentOwnership($db, $user, $isStaff, (string)($body['nomerUjian'] ?? ''));
         $token = strtoupper(trim((string)($body['token'] ?? '')));
+        if ($useMysqlFastPath) {
+            $nomerUjian = cbtEnforceStudentOwnershipFast($user, $isStaff, (string)($body['nomerUjian'] ?? ''));
+            $pdo = Database::getConnection();
+            sksdEnsureCbtTables($pdo);
+
+            $uStmt = $pdo->prepare('SELECT * FROM `cbt_ujian` WHERE UPPER(`XTokenUjian`) = UPPER(?) LIMIT 1');
+            $uStmt->execute([$token]);
+            $examMatch = $uStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+            $uStmt->closeCursor();
+
+            $suStmt = $pdo->prepare('SELECT * FROM `cbt_siswa_ujian` WHERE `XNomerUjian` = ? AND UPPER(`XTokenUjian`) = UPPER(?) LIMIT 1');
+            $suStmt->execute([$nomerUjian, $token]);
+            $targetSu = $suStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+            $suStmt->closeCursor();
+
+            if ($targetSu === null) {
+                cbtRespond(['ok' => false, 'status' => '0']);
+            }
+            $curStatus = (string)($targetSu['XStatusUjian'] ?? '0');
+            if ($curStatus !== '1') {
+                cbtRespond(['ok' => false, 'status' => $curStatus, 'remainingSec' => 0, 'expired' => ($curStatus === '9')]);
+            }
+            $remSec = cbtComputeServerRemainingSeconds($targetSu, $examMatch);
+            $sisaStr = cbtFormatDurationSeconds($remSec);
+            $lastUpd = date('H:i:s');
+            sksdCbtMysqlHeartbeat($nomerUjian, $token, $sisaStr, $lastUpd);
+            cbtRespond([
+                'ok' => true,
+                'status' => '1',
+                'remainingSec' => $remSec,
+                'expired' => ($remSec <= 0),
+                'serverNowMs' => (int)round(microtime(true) * 1000),
+            ]);
+        }
+        $nomerUjian = cbtEnforceStudentOwnership($db, $user, $isStaff, (string)($body['nomerUjian'] ?? ''));
         $examMatch = null;
         foreach (($db['cbt_ujian'] ?? []) as $uRow) {
             if (strtoupper((string)($uRow['XTokenUjian'] ?? '')) === $token) {
@@ -213,20 +265,16 @@ switch ($action) {
         $remSec = cbtComputeServerRemainingSeconds($targetSu, $examMatch);
         $sisaStr = cbtFormatDurationSeconds($remSec);
         $lastUpd = date('H:i:s');
-        if (!Database::isJsonMode()) {
-            sksdCbtMysqlHeartbeat($nomerUjian, $token, $sisaStr, $lastUpd);
-        } else {
-            cbtMutateJsonWithLock($dbFile, static function (array &$lockedDb) use ($nomerUjian, $token, $sisaStr, $lastUpd): array {
-                foreach ($lockedDb['cbt_siswa_ujian'] as &$suL) {
-                    if (($suL['XNomerUjian'] ?? '') === $nomerUjian && strtoupper((string)($suL['XTokenUjian'] ?? '')) === $token && ($suL['XStatusUjian'] ?? '') === '1') {
-                        $suL['XSisaWaktu'] = $sisaStr;
-                        $suL['XLastUpdate'] = $lastUpd;
-                        return ['save' => true];
-                    }
+        cbtMutateJsonWithLock($dbFile, static function (array &$lockedDb) use ($nomerUjian, $token, $sisaStr, $lastUpd): array {
+            foreach ($lockedDb['cbt_siswa_ujian'] as &$suL) {
+                if (($suL['XNomerUjian'] ?? '') === $nomerUjian && strtoupper((string)($suL['XTokenUjian'] ?? '')) === $token && ($suL['XStatusUjian'] ?? '') === '1') {
+                    $suL['XSisaWaktu'] = $sisaStr;
+                    $suL['XLastUpdate'] = $lastUpd;
+                    return ['save' => true];
                 }
-                return ['save' => false];
-            });
-        }
+            }
+            return ['save' => false];
+        });
         cbtRespond([
             'ok' => true,
             'status' => '1',
@@ -496,10 +544,80 @@ switch ($action) {
         break;
 
     case 'save_answer':
-        $nomerUjian = cbtEnforceStudentOwnership($db, $user, $isStaff, (string)($body['nomerUjian'] ?? ''));
         $token = strtoupper(trim((string)($body['token'] ?? '')));
         $urut = (int)($body['urut'] ?? 0);
         $jawaban = (string)($body['jawaban'] ?? '');
+        if ($useMysqlFastPath) {
+            $nomerUjian = cbtEnforceStudentOwnershipFast($user, $isStaff, (string)($body['nomerUjian'] ?? ''));
+            $pdo = Database::getConnection();
+            sksdEnsureCbtTables($pdo);
+
+            $suStmt = $pdo->prepare('SELECT * FROM `cbt_siswa_ujian` WHERE `XNomerUjian` = ? AND UPPER(`XTokenUjian`) = UPPER(?) LIMIT 1');
+            $suStmt->execute([$nomerUjian, $token]);
+            $attemptRow = $suStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+            $suStmt->closeCursor();
+            if ($attemptRow === null) {
+                cbtRespond(['error' => 'Sesi ujian peserta tidak ditemukan.'], 404);
+            }
+            if ((string)($attemptRow['XStatusUjian'] ?? '0') === '9') {
+                cbtRespond(['error' => 'Ujian sudah selesai. Jawaban tidak dapat diubah.', 'expired' => true, 'status' => '9'], 409);
+            }
+
+            $uStmt = $pdo->prepare('SELECT * FROM `cbt_ujian` WHERE UPPER(`XTokenUjian`) = UPPER(?) LIMIT 1');
+            $uStmt->execute([$token]);
+            $examForAns = $uStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+            $uStmt->closeCursor();
+            if (!$isStaff && cbtAttemptIsExpired($attemptRow, $examForAns, 60)) {
+                cbtRespond(['error' => 'Waktu ujian telah habis. Jawaban baru ditolak oleh server.', 'expired' => true], 409);
+            }
+
+            $jStmt = $pdo->prepare(
+                "SELECT * FROM `cbt_jawaban`
+                 WHERE (`XUserJawab` = ? OR ((`XUserJawab` IS NULL OR `XUserJawab` = '') AND `XNomerUjian` = ?))
+                   AND UPPER(`XTokenUjian`) = UPPER(?) AND `Urut` = ?
+                 LIMIT 1"
+            );
+            $jStmt->execute([$nomerUjian, $nomerUjian, $token, $urut]);
+            $ans = $jStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+            $jStmt->closeCursor();
+            if ($ans === null) {
+                cbtRespond(['error' => 'Item jawaban tidak ditemukan.'], 404);
+            }
+
+            $updateFields = ['XJamJawab' => date('H:i:s'), 'XTglJawab' => date('Y-m-d')];
+            if ((int)($ans['XJenisSoal'] ?? 1) === 2) {
+                $ans['XJawabanEsai'] = $jawaban;
+                $updateFields['XJawabanEsai'] = $jawaban;
+            } else {
+                $letter = strtoupper(trim($jawaban));
+                if (!in_array($letter, ['', 'A', 'B', 'C', 'D', 'E'], true)) {
+                    cbtRespond(['error' => 'Pilihan jawaban tidak valid.'], 400);
+                }
+                $ans['XJawaban'] = $letter;
+                $slotField = $letter !== '' ? ('X' . $letter) : '';
+                $mappedNum = $letter !== '' ? (string)($ans[$slotField] ?? (['A' => '1', 'B' => '2', 'C' => '3', 'D' => '4', 'E' => '5'][$letter] ?? '')) : '';
+                $ans['XKodeJawab'] = $slotField;
+                $ans['XNilaiJawab'] = $mappedNum;
+                $updateFields['XJawaban'] = $letter;
+                $updateFields['XKodeJawab'] = $slotField;
+                $updateFields['XNilaiJawab'] = $mappedNum;
+                $kunci = trim((string)($ans['XKunciJawaban'] ?? ''));
+                if ($kunci !== '') {
+                    $ans['XNilai'] = ($mappedNum !== '' && ($mappedNum === $kunci || $letter === strtoupper($kunci))) ? 1 : 0;
+                    $updateFields['XNilai'] = (float)$ans['XNilai'];
+                }
+            }
+            $ans['XTglJawab'] = $updateFields['XTglJawab'];
+            $ans['XJamJawab'] = $updateFields['XJamJawab'];
+            sksdCbtMysqlUpdateAnswer($nomerUjian, $token, $urut, $updateFields);
+            $safeOut = $ans;
+            if (!$isStaff) {
+                unset($safeOut['XKunciJawaban'], $safeOut['XNilai']);
+            }
+            cbtRespond(['ok' => true, 'answer' => $safeOut]);
+        }
+
+        $nomerUjian = cbtEnforceStudentOwnership($db, $user, $isStaff, (string)($body['nomerUjian'] ?? ''));
 
         $attemptRow = null;
         foreach ($db['cbt_siswa_ujian'] as $suCheck) {
@@ -553,22 +671,18 @@ switch ($action) {
                 }
                 $ans['XTglJawab'] = $updateFields['XTglJawab'];
                 $ans['XJamJawab'] = $updateFields['XJamJawab'];
-                if (!Database::isJsonMode()) {
-                    sksdCbtMysqlUpdateAnswer($nomerUjian, $token, $urut, $updateFields);
-                } else {
-                    cbtMutateJsonWithLock($dbFile, static function (array &$lockedDb) use ($nomerUjian, $token, $urut, $updateFields): array {
-                        foreach ($lockedDb['cbt_jawaban'] as &$la) {
-                            $lo = (string)($la['XUserJawab'] ?? ($la['XNomerUjian'] ?? ''));
-                            if ($lo === $nomerUjian && strtoupper((string)($la['XTokenUjian'] ?? '')) === $token && (int)($la['Urut'] ?? 0) === $urut) {
-                                foreach ($updateFields as $k => $v) {
-                                    $la[$k] = $v;
-                                }
-                                return ['save' => true];
+                cbtMutateJsonWithLock($dbFile, static function (array &$lockedDb) use ($nomerUjian, $token, $urut, $updateFields): array {
+                    foreach ($lockedDb['cbt_jawaban'] as &$la) {
+                        $lo = (string)($la['XUserJawab'] ?? ($la['XNomerUjian'] ?? ''));
+                        if ($lo === $nomerUjian && strtoupper((string)($la['XTokenUjian'] ?? '')) === $token && (int)($la['Urut'] ?? 0) === $urut) {
+                            foreach ($updateFields as $k => $v) {
+                                $la[$k] = $v;
                             }
+                            return ['save' => true];
                         }
-                        return ['save' => false];
-                    });
-                }
+                    }
+                    return ['save' => false];
+                });
                 $safeOut = $ans;
                 if (!$isStaff) {
                     unset($safeOut['XKunciJawaban'], $safeOut['XNilai']);
@@ -581,10 +695,39 @@ switch ($action) {
         break;
 
     case 'save_ragu':
-        $nomerUjian = cbtEnforceStudentOwnership($db, $user, $isStaff, (string)($body['nomerUjian'] ?? ''));
         $token = strtoupper(trim((string)($body['token'] ?? '')));
         $urut = (int)($body['urut'] ?? 0);
         $ragu = !empty($body['ragu']) ? '1' : '0';
+        if ($useMysqlFastPath) {
+            $nomerUjian = cbtEnforceStudentOwnershipFast($user, $isStaff, (string)($body['nomerUjian'] ?? ''));
+            $pdo = Database::getConnection();
+            sksdEnsureCbtTables($pdo);
+
+            $suStmt = $pdo->prepare('SELECT `XStatusUjian` FROM `cbt_siswa_ujian` WHERE `XNomerUjian` = ? AND UPPER(`XTokenUjian`) = UPPER(?) LIMIT 1');
+            $suStmt->execute([$nomerUjian, $token]);
+            $suStatus = $suStmt->fetchColumn();
+            $suStmt->closeCursor();
+            if ($suStatus !== false && (string)$suStatus === '9') {
+                cbtRespond(['error' => 'Ujian sudah selesai.', 'expired' => true, 'status' => '9'], 409);
+            }
+
+            $jStmt = $pdo->prepare(
+                "SELECT `Urut` FROM `cbt_jawaban`
+                 WHERE (`XUserJawab` = ? OR ((`XUserJawab` IS NULL OR `XUserJawab` = '') AND `XNomerUjian` = ?))
+                   AND UPPER(`XTokenUjian`) = UPPER(?) AND `Urut` = ?
+                 LIMIT 1"
+            );
+            $jStmt->execute([$nomerUjian, $nomerUjian, $token, $urut]);
+            $foundUrut = $jStmt->fetchColumn();
+            $jStmt->closeCursor();
+            if ($foundUrut === false) {
+                cbtRespond(['error' => 'Item jawaban tidak ditemukan.'], 404);
+            }
+            sksdCbtMysqlUpdateRagu($nomerUjian, $token, $urut, $ragu);
+            cbtRespond(['ok' => true]);
+        }
+
+        $nomerUjian = cbtEnforceStudentOwnership($db, $user, $isStaff, (string)($body['nomerUjian'] ?? ''));
         foreach ($db['cbt_siswa_ujian'] as $suCheck) {
             if (($suCheck['XNomerUjian'] ?? '') === $nomerUjian && strtoupper((string)($suCheck['XTokenUjian'] ?? '')) === $token) {
                 if ((string)($suCheck['XStatusUjian'] ?? '0') === '9') {
@@ -597,20 +740,16 @@ switch ($action) {
             $owner = (string)($ans['XUserJawab'] ?? ($ans['XNomerUjian'] ?? ''));
             if ($owner === $nomerUjian && strtoupper((string)($ans['XTokenUjian'] ?? '')) === $token && (int)($ans['Urut'] ?? 0) === $urut) {
                 $ans['XRagu'] = $ragu;
-                if (!Database::isJsonMode()) {
-                    sksdCbtMysqlUpdateRagu($nomerUjian, $token, $urut, $ragu);
-                } else {
-                    cbtMutateJsonWithLock($dbFile, static function (array &$lockedDb) use ($nomerUjian, $token, $urut, $ragu): array {
-                        foreach ($lockedDb['cbt_jawaban'] as &$la) {
-                            $lo = (string)($la['XUserJawab'] ?? ($la['XNomerUjian'] ?? ''));
-                            if ($lo === $nomerUjian && strtoupper((string)($la['XTokenUjian'] ?? '')) === $token && (int)($la['Urut'] ?? 0) === $urut) {
-                                $la['XRagu'] = $ragu;
-                                return ['save' => true];
-                            }
+                cbtMutateJsonWithLock($dbFile, static function (array &$lockedDb) use ($nomerUjian, $token, $urut, $ragu): array {
+                    foreach ($lockedDb['cbt_jawaban'] as &$la) {
+                        $lo = (string)($la['XUserJawab'] ?? ($la['XNomerUjian'] ?? ''));
+                        if ($lo === $nomerUjian && strtoupper((string)($la['XTokenUjian'] ?? '')) === $token && (int)($la['Urut'] ?? 0) === $urut) {
+                            $la['XRagu'] = $ragu;
+                            return ['save' => true];
                         }
-                        return ['save' => false];
-                    });
-                }
+                    }
+                    return ['save' => false];
+                });
                 cbtRespond(['ok' => true]);
             }
         }
@@ -619,8 +758,172 @@ switch ($action) {
         break;
 
     case 'finish_exam':
-        $nomerUjian = cbtEnforceStudentOwnership($db, $user, $isStaff, (string)($body['nomerUjian'] ?? ''));
         $token = strtoupper(trim((string)($body['token'] ?? '')));
+        if ($useMysqlFastPath) {
+            $nomerUjian = cbtEnforceStudentOwnershipFast($user, $isStaff, (string)($body['nomerUjian'] ?? ''));
+            $pdo = Database::getConnection();
+            sksdEnsureCbtTables($pdo);
+
+            $uStmt = $pdo->prepare('SELECT * FROM `cbt_ujian` WHERE UPPER(`XTokenUjian`) = UPPER(?) LIMIT 1');
+            $uStmt->execute([$token]);
+            $examFin = $uStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+            $uStmt->closeCursor();
+
+            $hideScore = false;
+            if (is_array($examFin) && array_key_exists('XTampilNilai', $examFin)) {
+                $tv = strtoupper(trim((string)$examFin['XTampilNilai']));
+                $hideScore = ($tv === '0' || $tv === 'T' || $tv === 'N' || $tv === 'FALSE');
+            }
+
+            $suStmt = $pdo->prepare('SELECT * FROM `cbt_siswa_ujian` WHERE `XNomerUjian` = ? AND UPPER(`XTokenUjian`) = UPPER(?) LIMIT 1');
+            $suStmt->execute([$nomerUjian, $token]);
+            $suCheck = $suStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+            $suStmt->closeCursor();
+
+            if ($suCheck !== null && (string)($suCheck['XStatusUjian'] ?? '') === '9') {
+                $nStmt = $pdo->prepare('SELECT * FROM `cbt_nilai` WHERE `XNomerUjian` = ? AND UPPER(`XTokenUjian`) = UPPER(?) LIMIT 1');
+                $nStmt->execute([$nomerUjian, $token]);
+                $existingNilai = $nStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+                $nStmt->closeCursor();
+                cbtRespond([
+                    'ok' => true,
+                    'alreadyFinished' => true,
+                    'hideScore' => (!$isStaff && $hideScore),
+                    'nilai' => (!$isStaff && $hideScore) ? null : $existingNilai,
+                ]);
+            }
+
+            $jStmt = $pdo->prepare(
+                "SELECT * FROM `cbt_jawaban`
+                 WHERE (`XUserJawab` = ? OR ((`XUserJawab` IS NULL OR `XUserJawab` = '') AND `XNomerUjian` = ?))
+                   AND UPPER(`XTokenUjian`) = UPPER(?)
+                 ORDER BY `Urut` ASC"
+            );
+            $jStmt->execute([$nomerUjian, $nomerUjian, $token]);
+            $ansRows = $jStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            $jStmt->closeCursor();
+
+            $kodeSoal = (string)($suCheck['XKodeSoal'] ?? ($examFin['XKodeSoal'] ?? ''));
+            $kodeMapel = (string)($suCheck['XKodeMapel'] ?? ($examFin['XKodeMapel'] ?? ''));
+            $kodeKelas = (string)($suCheck['XKodeKelas'] ?? '');
+            $kodeUjian = (string)($suCheck['XKodeUjian'] ?? ($examFin['XKodeUjian'] ?? 'UH'));
+            $setId = (string)($suCheck['XSetId'] ?? ($examFin['XSetId'] ?? '2026/2027'));
+            foreach ($ansRows as $arTmp) {
+                if (!empty($arTmp['XKodeSoal'])) $kodeSoal = (string)$arTmp['XKodeSoal'];
+                if (!empty($arTmp['XKodeMapel'])) $kodeMapel = (string)$arTmp['XKodeMapel'];
+                if (!empty($arTmp['XKodeKelas'])) $kodeKelas = (string)$arTmp['XKodeKelas'];
+                if (!empty($arTmp['XKodeUjian'])) $kodeUjian = (string)$arTmp['XKodeUjian'];
+            }
+
+            $soalKunciMap = [];
+            if ($kodeSoal !== '') {
+                $sStmt = $pdo->prepare('SELECT `XNomerSoal`, `XKunciJawaban` FROM `cbt_soal` WHERE `XKodeSoal` = ?');
+                $sStmt->execute([$kodeSoal]);
+                while ($sr = $sStmt->fetch(PDO::FETCH_ASSOC)) {
+                    $soalKunciMap[(int)($sr['XNomerSoal'] ?? 0)] = trim((string)($sr['XKunciJawaban'] ?? ''));
+                }
+                $sStmt->closeCursor();
+            }
+
+            $nik = $nomerUjian;
+            $stStmt = $pdo->prepare('SELECT `XNIK`, `XKodeKelas` FROM `cbt_siswa` WHERE `XNomerUjian` = ? LIMIT 1');
+            $stStmt->execute([$nomerUjian]);
+            $stRow = $stStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+            $stStmt->closeCursor();
+            if ($stRow !== null) {
+                $nik = (string)($stRow['XNIK'] ?? $nomerUjian);
+                if ($kodeKelas === '') {
+                    $kodeKelas = (string)($stRow['XKodeKelas'] ?? '');
+                }
+            }
+
+            $benar = 0;
+            $salah = 0;
+            $totalPg = 0;
+            $totalAns = 0;
+            $esaiSum = 0.0;
+            $totalEsai = 0;
+            $jawabanUpdates = [];
+            foreach ($ansRows as $ans) {
+                $totalAns++;
+                if ((int)($ans['XJenisSoal'] ?? 1) === 1) {
+                    $totalPg++;
+                    $qKey = $soalKunciMap[(int)($ans['XNomerSoal'] ?? 0)] ?? '';
+                    $letter = strtoupper(trim((string)($ans['XJawaban'] ?? '')));
+                    $slotField = 'X' . $letter;
+                    $chosenNum = trim((string)($ans['XNilaiJawab'] ?? ($ans[$slotField] ?? '')));
+                    $mapNum = ['1' => 'A', '2' => 'B', '3' => 'C', '4' => 'D', '5' => 'E'];
+                    $qLetter = $mapNum[$qKey] ?? strtoupper($qKey);
+                    if ($qKey !== '' && ($chosenNum === $qKey || ($letter !== '' && $letter === $qLetter))) {
+                        $benar++;
+                        $xNilai = 1;
+                    } else {
+                        $salah++;
+                        $xNilai = 0;
+                    }
+                    $jawabanUpdates[] = ['Urut' => (int)($ans['Urut'] ?? 0), 'XNilai' => $xNilai];
+                } else {
+                    $totalEsai++;
+                    $esaiSum += (float)($ans['XNilaiEsai'] ?? 0);
+                }
+            }
+
+            $persenPil = 100.0;
+            $persenEsai = 0.0;
+            if ($kodeSoal !== '') {
+                $pkStmt = $pdo->prepare('SELECT `XPersenPil`, `XPersenEsai` FROM `cbt_paketsoal` WHERE `XKodeSoal` = ? LIMIT 1');
+                $pkStmt->execute([$kodeSoal]);
+                $pkRow = $pkStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+                $pkStmt->closeCursor();
+                if ($pkRow !== null) {
+                    $persenPil = (float)($pkRow['XPersenPil'] ?? 100);
+                    $persenEsai = (float)($pkRow['XPersenEsai'] ?? 0);
+                }
+            }
+
+            $nowTime = date('H:i:s');
+            $nowFull = date('Y-m-d H:i:s');
+            $scorePg = $totalPg > 0 ? round(($benar / $totalPg) * 100, 2) : 0;
+            $scoreEsai = $totalEsai > 0 ? round($esaiSum / $totalEsai, 2) : 0;
+            $totalNilai = cbtComputeWeightedScore((float)$scorePg, (float)$scoreEsai, (float)$persenPil, (float)$persenEsai, (int)$totalPg, (int)$totalEsai);
+
+            $nilai = [
+                'Urut' => 0,
+                'XNomerUjian' => $nomerUjian,
+                'XNIK' => $nik,
+                'XKodeUjian' => $kodeUjian,
+                'XTokenUjian' => $token,
+                'XTgl' => date('Y-m-d'),
+                'XJumSoal' => $totalAns,
+                'XBenar' => $benar,
+                'XSalah' => $salah,
+                'XNilai' => $scorePg,
+                'XPersenPil' => $persenPil,
+                'XPersenEsai' => $persenEsai,
+                'XEsai' => $scoreEsai,
+                'XTotalNilai' => $totalNilai,
+                'XKodeMapel' => $kodeMapel,
+                'XKodeKelas' => $kodeKelas,
+                'XKodeSoal' => $kodeSoal,
+                'XSetId' => $setId,
+                'XSemester' => 1,
+            ];
+            sksdCbtMysqlFinishExam(
+                $nomerUjian,
+                $token,
+                $kodeSoal,
+                $jawabanUpdates,
+                ['XSelesaiUjian' => $nowTime, 'XSisaWaktu' => '00:00:00', 'XLastUpdate' => $nowFull],
+                $nilai
+            );
+            cbtRespond([
+                'ok' => true,
+                'hideScore' => (!$isStaff && $hideScore),
+                'nilai' => (!$isStaff && $hideScore) ? null : $nilai,
+            ]);
+        }
+
+        $nomerUjian = cbtEnforceStudentOwnership($db, $user, $isStaff, (string)($body['nomerUjian'] ?? ''));
         $examFin = null;
         foreach (($db['cbt_ujian'] ?? []) as $uRow) {
             if (strtoupper((string)($uRow['XTokenUjian'] ?? '')) === $token) {
@@ -759,17 +1062,7 @@ switch ($action) {
             'XSetId' => $setId,
             'XSemester' => 1,
         ];
-        if (!Database::isJsonMode()) {
-            sksdCbtMysqlFinishExam(
-                $nomerUjian,
-                $token,
-                $kodeSoal,
-                $jawabanUpdates,
-                ['XSelesaiUjian' => $nowTime, 'XSisaWaktu' => '00:00:00', 'XLastUpdate' => $nowFull],
-                $nilai
-            );
-        } else {
-            cbtMutateJsonWithLock($dbFile, static function (array &$lockedDb) use ($nomerUjian, $token, $kodeSoal, $jawabanUpdates, $nowTime, $nowFull, $nilai): array {
+        cbtMutateJsonWithLock($dbFile, static function (array &$lockedDb) use ($nomerUjian, $token, $kodeSoal, $jawabanUpdates, $nowTime, $nowFull, $nilai): array {
                 $scoreMap = [];
                 foreach ($jawabanUpdates as $ju) {
                     $scoreMap[(int)$ju['Urut']] = (int)$ju['XNilai'];
@@ -809,7 +1102,6 @@ switch ($action) {
                 }
                 return ['save' => true];
             });
-        }
         cbtRespond([
             'ok' => true,
             'hideScore' => (!$isStaff && $hideScore),
