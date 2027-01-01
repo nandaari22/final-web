@@ -243,6 +243,10 @@ final class SchoolRepository
             case str_starts_with($menu, 'analisis-tka-'):
                 $sections = ['classes', 'students', 'tkaScores', 'tkaCustomSubjects', 'stsSettings', 'academicYears'];
                 break;
+            case $menu === 'ujian-cbt-peserta':
+            case $menu === 'ujian-cbt-2-siswa-cbt':
+                $sections = ['classes', 'stsSettings', 'loginSettings', 'academicYears'];
+                break;
             case $menu === 'ujian-cbt':
             case str_starts_with($menu, 'ujian-cbt-'):
                 $sections = ['classes', 'students', 'simClasses', 'simStudents', 'homeroomTeachers', 'users', 'subjectItems', 'subjects', 'stsSettings', 'loginSettings', 'academicYears'];

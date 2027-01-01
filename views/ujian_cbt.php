@@ -42,6 +42,26 @@ $cbtIsClassAccount = ($cbtUserRole === 'siswa' && $cbtStudentId === '') || $cbtU
 
 $cbtStudentsList = is_array($state['students'] ?? null) ? $state['students'] : (isset($students) && is_array($students) ? $students : []);
 $cbtClassesList = is_array($state['classes'] ?? null) ? $state['classes'] : (isset($classes) && is_array($classes) ? $classes : []);
+if ($cbtStudentId !== '' && count($cbtStudentsList) === 0 && !Database::isJsonMode()) {
+    try {
+        $stOne = Database::getConnection()->prepare('SELECT `id`, `nis`, `name`, `class_id`, `gender`, `status` FROM `students` WHERE `id` = ? LIMIT 1');
+        $stOne->execute([$cbtStudentId]);
+        $rowOne = $stOne->fetch(PDO::FETCH_ASSOC);
+        $stOne->closeCursor();
+        if ($rowOne) {
+            $cbtStudentsList = [[
+                'id' => (string)$rowOne['id'],
+                'nis' => (string)($rowOne['nis'] ?? ''),
+                'name' => (string)($rowOne['name'] ?? ''),
+                'classId' => (string)($rowOne['class_id'] ?? ''),
+                'gender' => (string)($rowOne['gender'] ?? ''),
+                'status' => (string)($rowOne['status'] ?? 'Aktif'),
+            ]];
+        }
+    } catch (Throwable $e) {
+        // Fallback ke data sesi
+    }
+}
 if ($cbtStudentId !== '') {
     foreach ($cbtStudentsList as $st) {
         if ((string)($st['id'] ?? '') === $cbtStudentId) {
@@ -117,8 +137,18 @@ $cbtTitle = $cbtSectionTitles[$cbtActiveSection] ?? 'Dashboard CBT';
 $cbtDesc = $cbtSectionDescriptions[$cbtActiveSection] ?? '';
 
 $cbtDbFile = Database::getJsonDataDir() . '/cbt_database.json';
-$cbtDb = cbtLoadDb($cbtDbFile);
-cbtSyncMaster($cbtDbFile, $cbtDb);
+$cbtDb = null;
+if ($cbtIsStudent && $cbtIsStudentMode && !$cbtIsClassAccount && !Database::isJsonMode() && function_exists('cbtLoadStudentPortalDbMysql')) {
+    $cbtDb = cbtLoadStudentPortalDbMysql($user);
+}
+if ($cbtDb === null) {
+    if ($cbtIsStudent && $cbtIsStudentMode && !$cbtIsClassAccount && count($cbtStudentsList) <= 1 && empty($state['students'])) {
+        $state = SchoolRepository::getStateForMenu('ujian-cbt-dashboard');
+        $cbtStudentsList = is_array($state['students'] ?? null) ? $state['students'] : [];
+    }
+    $cbtDb = cbtLoadDb($cbtDbFile);
+    cbtSyncMaster($cbtDbFile, $cbtDb);
+}
 
 $cbtAdminData = null;
 $cbtKopCtx = [];

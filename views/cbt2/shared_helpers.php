@@ -282,6 +282,176 @@ if (!function_exists('cbt2StorePath')) {
         return cbt2MergeDefaults($decoded);
     }
 
+    function cbt2CastMysqlRow(string $key, array $r): array
+    {
+        if (!function_exists('sksdCbt2TableSchemas') && is_file(__DIR__ . '/../../includes/trash_backup.php')) {
+            require_once __DIR__ . '/../../includes/trash_backup.php';
+        }
+        $schemas = function_exists('sksdCbt2TableSchemas') ? sksdCbt2TableSchemas() : [];
+        $colMap = $schemas[$key] ?? [];
+        if (!$colMap) {
+            return $r;
+        }
+        $jsonCols = function_exists('sksdCbt2JsonColumnMap') ? (sksdCbt2JsonColumnMap()[$key] ?? []) : [];
+        $nullCols = function_exists('sksdCbt2NullableColumns') ? (sksdCbt2NullableColumns()[$key] ?? []) : [];
+        $item = [];
+        foreach ($colMap as $col => $type) {
+            if (!array_key_exists($col, $r)) {
+                continue;
+            }
+            $v = $r[$col];
+            if ($type === 'double') {
+                if ($v === null || $v === '') {
+                    $item[$col] = isset($nullCols[$col]) ? null : 0;
+                } else {
+                    $num = (float)$v;
+                    $item[$col] = fmod($num, 1.0) === 0.0 ? (int)$num : $num;
+                }
+            } elseif (isset($jsonCols[$col])) {
+                $decodedJson = is_string($v) && trim($v) !== '' ? json_decode($v, true) : null;
+                $item[$col] = is_array($decodedJson) ? $decodedJson : [];
+            } else {
+                if ($v === null && isset($nullCols[$col])) {
+                    $item[$col] = null;
+                } else {
+                    $item[$col] = $v === null ? '' : (string)$v;
+                }
+            }
+        }
+        return $item;
+    }
+
+    function cbt2QueryMysqlTable(
+        PDO $pdo,
+        string $key,
+        string $whereSql = '',
+        array $params = [],
+        string $columns = '*'
+    ): array {
+        if (!function_exists('sksdEnsureCbt2Tables') && is_file(__DIR__ . '/../../includes/trash_backup.php')) {
+            require_once __DIR__ . '/../../includes/trash_backup.php';
+        }
+        if (function_exists('sksdEnsureCbt2Tables')) {
+            sksdEnsureCbt2Tables($pdo);
+        }
+        $tbl = 'cbt2_' . $key;
+        $sql = "SELECT {$columns} FROM `{$tbl}`" . ($whereSql !== '' ? ' ' . $whereSql : '');
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
+        $rows = [];
+        while ($r = $stmt->fetch(PDO::FETCH_ASSOC)) {
+            $rows[] = cbt2CastMysqlRow($key, $r);
+        }
+        $stmt->closeCursor();
+        return $rows;
+    }
+
+    /**
+     * Pemuat database selektif khusus Portal Ujian Siswa CBT 2 pada mode MySQL.
+     * Menghindari full-table read atas bank soal (blob HTML/base64), jawaban seluruh siswa, dan log ujian.
+     * Mengembalikan null bila siswa belum tersinkron ke cbt2_master_siswa agar caller dapat memicu sync penuh 1x.
+     */
+    function cbt2LoadStudentPortalDbMysql(array $user): ?array
+    {
+        if (!class_exists('Database') || Database::isJsonMode()) {
+            return null;
+        }
+        try {
+            $pdo = Database::getConnection();
+            if (!function_exists('sksdEnsureCbt2Tables') && is_file(__DIR__ . '/../../includes/trash_backup.php')) {
+                require_once __DIR__ . '/../../includes/trash_backup.php';
+            }
+            if (function_exists('sksdEnsureCbt2Tables')) {
+                sksdEnsureCbt2Tables($pdo);
+            }
+
+            $settingRows = cbt2QueryMysqlTable($pdo, 'setting', 'LIMIT 1');
+            $masterMapel = cbt2QueryMysqlTable($pdo, 'master_mapel');
+            if (count($settingRows) === 0 && count($masterMapel) === 0) {
+                return null;
+            }
+
+            $studentId = trim((string)($user['studentId'] ?? ''));
+            $username = strtolower(trim((string)($user['username'] ?? '')));
+            $siswaRows = [];
+            if ($studentId !== '') {
+                $siswaRows = cbt2QueryMysqlTable($pdo, 'master_siswa', 'WHERE `uid` = ? LIMIT 1', ['uid-main-' . $studentId]);
+            }
+            if (count($siswaRows) === 0 && $username !== '') {
+                $siswaRows = cbt2QueryMysqlTable(
+                    $pdo,
+                    'master_siswa',
+                    'WHERE LOWER(TRIM(`username`)) = ? OR LOWER(TRIM(`nis`)) = ? LIMIT 1',
+                    [$username, $username]
+                );
+            }
+            if (count($siswaRows) === 0) {
+                return null;
+            }
+            $idSiswaInt = (int)($siswaRows[0]['id_siswa'] ?? 0);
+            if ($idSiswaInt <= 0) {
+                return null;
+            }
+
+            $db = cbt2DefaultDb();
+            if (count($settingRows) > 0) {
+                $db['setting'] = array_merge($db['setting'], $settingRows[0]);
+            }
+            $apiSet = cbt2QueryMysqlTable($pdo, 'api_setting', 'LIMIT 1');
+            if (count($apiSet) > 0) {
+                $db['api_setting'] = array_merge($db['api_setting'], $apiSet[0]);
+            }
+            $tpRows = cbt2QueryMysqlTable($pdo, 'master_tp');
+            if (count($tpRows) > 0) {
+                $db['master_tp'] = $tpRows;
+            }
+            $smtRows = cbt2QueryMysqlTable($pdo, 'master_smt');
+            if (count($smtRows) > 0) {
+                $db['master_smt'] = $smtRows;
+            }
+            $db['master_mapel'] = $masterMapel;
+            $db['master_kelas'] = cbt2QueryMysqlTable($pdo, 'master_kelas');
+            $db['master_guru'] = cbt2QueryMysqlTable($pdo, 'master_guru');
+            $jenisRows = cbt2QueryMysqlTable($pdo, 'cbt_jenis');
+            if (count($jenisRows) > 0) {
+                $db['cbt_jenis'] = $jenisRows;
+            }
+            $ruangRows = cbt2QueryMysqlTable($pdo, 'cbt_ruang');
+            if (count($ruangRows) > 0) {
+                $db['cbt_ruang'] = $ruangRows;
+            }
+            $sesiRows = cbt2QueryMysqlTable($pdo, 'cbt_sesi');
+            if (count($sesiRows) > 0) {
+                $db['cbt_sesi'] = $sesiRows;
+            }
+            $db['cbt_bank_soal'] = cbt2QueryMysqlTable($pdo, 'cbt_bank_soal');
+            $db['cbt_pengawas'] = cbt2QueryMysqlTable($pdo, 'cbt_pengawas');
+            $db['cbt_jadwal'] = cbt2QueryMysqlTable($pdo, 'cbt_jadwal', 'WHERE `status` = 1');
+            $db['master_siswa'] = $siswaRows;
+            $db['kelas_siswa'] = cbt2QueryMysqlTable($pdo, 'kelas_siswa', 'WHERE `id_siswa` = ?', [$idSiswaInt]);
+            $db['cbt_sesi_siswa'] = cbt2QueryMysqlTable($pdo, 'cbt_sesi_siswa', 'WHERE `siswa_id` = ?', [$idSiswaInt]);
+            $db['cbt_durasi_siswa'] = cbt2QueryMysqlTable($pdo, 'cbt_durasi_siswa', 'WHERE `id_siswa` = ?', [$idSiswaInt]);
+            $db['cbt_nilai'] = cbt2QueryMysqlTable($pdo, 'cbt_nilai', 'WHERE `id_siswa` = ?', [$idSiswaInt]);
+            $db['cbt_soal_siswa'] = cbt2QueryMysqlTable(
+                $pdo,
+                'cbt_soal_siswa',
+                'WHERE `id_siswa` = ?',
+                [$idSiswaInt],
+                '`id_soal_siswa`, `id_siswa`, `id_jadwal`'
+            );
+            $db['cbt_soal'] = cbt2QueryMysqlTable(
+                $pdo,
+                'cbt_soal',
+                '',
+                [],
+                '`bank_id`, `jenis`, `tampilkan`'
+            );
+            return $db;
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+
     function cbt2NormalizeUsername(string $raw, string $fallback): string
     {
         $cleaned = preg_replace('/[^a-z0-9._-]+/', '', strtolower(trim($raw)));

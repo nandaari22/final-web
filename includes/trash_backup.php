@@ -1275,6 +1275,9 @@ function sksdEnsureCbtTables(PDO $pdo, bool $force = false): void
         'cbt_jawaban' => ['idx_cbt_jwb_lookup' => '(`XUserJawab`(64), `XTokenUjian`(32), `Urut`)'],
         'cbt_nilai' => ['idx_cbt_nilai_lookup' => '(`XNomerUjian`(64), `XTokenUjian`(32))'],
         'cbt_soal' => ['idx_cbt_soal_kode' => '(`XKodeSoal`(64))'],
+        'cbt_siswa' => ['idx_cbt_siswa_nomer' => '(`XNomerUjian`(64))'],
+        'cbt_ujian' => ['idx_cbt_ujian_status_tok' => '(`XStatusUjian`(8), `XTokenUjian`(32))'],
+        'cbt_paketsoal' => ['idx_cbt_paket_kode' => '(`XKodeSoal`(64))'],
     ];
     foreach ($extraCbtIndexes as $idxTbl => $idxDefs) {
         try {
@@ -1523,6 +1526,39 @@ function sksdWriteCbtDatabaseFile(array $incoming, ?string $customPath = null): 
     return $normalized;
 }
 
+function sksdCbtMysqlQuery(PDO $pdo, string $tbl, string $whereSql = '', array $params = [], string $orderSql = ''): array
+{
+    sksdEnsureCbtTables($pdo);
+    $schemas = sksdCbtTableSchemas();
+    $colMap = $schemas[$tbl] ?? null;
+    if (!is_array($colMap)) {
+        return [];
+    }
+    $sql = "SELECT * FROM `{$tbl}`" . ($whereSql !== '' ? ' ' . $whereSql : '') . ($orderSql !== '' ? ' ' . $orderSql : '');
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    $rows = [];
+    while ($r = $stmt->fetch(PDO::FETCH_ASSOC)) {
+        $item = [];
+        foreach ($colMap as $col => $type) {
+            $v = $r[$col] ?? null;
+            if ($type === 'double') {
+                if ($v === null || $v === '') {
+                    $item[$col] = 0;
+                } else {
+                    $num = (float)$v;
+                    $item[$col] = fmod($num, 1.0) === 0.0 ? (int)$num : $num;
+                }
+            } else {
+                $item[$col] = $v === null ? '' : (string)$v;
+            }
+        }
+        $rows[] = $item;
+    }
+    $stmt->closeCursor();
+    return $rows;
+}
+
 function sksdCbtMysqlHeartbeat(string $nomerUjian, string $token, string $sisaWaktu, string $lastUpdate): bool
 {
     if (Database::isJsonMode()) {
@@ -1628,19 +1664,22 @@ function sksdCbtMysqlInsertExamStart(array $attempt, array $jawabanRows): bool
             $maxJwb = (int)$pdo->query("SELECT COALESCE(MAX(`Urutan`), 0) FROM `cbt_jawaban`")->fetchColumn();
             $jCols = array_keys($schemas['cbt_jawaban']);
             $jColSql = implode(', ', array_map(static fn (string $c): string => "`{$c}`", $jCols));
-            $jPlace = implode(', ', array_fill(0, count($jCols), '?'));
-            $jStmt = $pdo->prepare("INSERT INTO `cbt_jawaban` ({$jColSql}) VALUES ({$jPlace})");
-            foreach ($jawabanRows as $jr) {
-                $maxJwb++;
-                $jr['Urutan'] = $maxJwb;
-                $jVals = [];
-                foreach ($jCols as $c) {
-                    $v = $jr[$c] ?? null;
-                    $jVals[] = $schemas['cbt_jawaban'][$c] === 'double'
-                        ? (is_numeric($v) ? (float)$v : 0)
-                        : ($v === null ? '' : (string)$v);
+            $rowPlaceholder = '(' . implode(', ', array_fill(0, count($jCols), '?')) . ')';
+            foreach (array_chunk($jawabanRows, 50) as $chunk) {
+                $allVals = [];
+                foreach ($chunk as $jr) {
+                    $maxJwb++;
+                    $jr['Urutan'] = $maxJwb;
+                    foreach ($jCols as $c) {
+                        $v = $jr[$c] ?? null;
+                        $allVals[] = $schemas['cbt_jawaban'][$c] === 'double'
+                            ? (is_numeric($v) ? (float)$v : 0)
+                            : ($v === null ? '' : (string)$v);
+                    }
                 }
-                $jStmt->execute($jVals);
+                $multiPlace = implode(', ', array_fill(0, count($chunk), $rowPlaceholder));
+                $jStmt = $pdo->prepare("INSERT INTO `cbt_jawaban` ({$jColSql}) VALUES {$multiPlace}");
+                $jStmt->execute($allVals);
             }
         }
         if ($startedTx && $pdo->inTransaction()) {
@@ -2264,15 +2303,18 @@ function sksdEnsureCbt2Tables(PDO $pdo, bool $force = false): void
         ],
         'cbt2_cbt_durasi_siswa' => [
             'idx_cbt2_dur_lookup' => '(`id_siswa`, `id_jadwal`)',
+            'idx_cbt2_dur_id' => '(`id_durasi`)',
         ],
         'cbt2_cbt_nilai' => [
             'idx_cbt2_nilai_lookup' => '(`id_siswa`, `id_jadwal`)',
+            'idx_cbt2_nilai_id' => '(`id_nilai`)',
         ],
         'cbt2_cbt_soal' => [
             'idx_cbt2_soal_bank' => '(`bank_id`)',
         ],
         'cbt2_log_ujian' => [
             'idx_cbt2_log_lookup' => '(`id_siswa`, `id_jadwal`)',
+            'idx_cbt2_log_id' => '(`id_log`)',
         ],
         'cbt2_cbt_bank_soal' => [
             'idx_cbt2_bank_id' => '(`id_bank`)',
@@ -2282,6 +2324,13 @@ function sksdEnsureCbt2Tables(PDO $pdo, bool $force = false): void
         ],
         'cbt2_master_siswa' => [
             'idx_cbt2_siswa_id' => '(`id_siswa`)',
+            'idx_cbt2_siswa_uid' => '(`uid`(64))',
+        ],
+        'cbt2_kelas_siswa' => [
+            'idx_cbt2_kelas_siswa_sid' => '(`id_siswa`)',
+        ],
+        'cbt2_cbt_sesi_siswa' => [
+            'idx_cbt2_sesi_siswa_sid' => '(`siswa_id`)',
         ],
     ];
     foreach ($extraCbt2Indexes as $idxTbl => $idxDefs) {
@@ -2630,21 +2679,24 @@ function sksdCbt2MysqlStartExam(
         $ssCols = array_keys($schemas['cbt_soal_siswa']);
         if (count($existingSoals) === 0 && count($newSoalSiswaRows) > 0) {
             $colSql = implode(', ', array_map(static fn (string $c): string => "`{$c}`", $ssCols));
-            $place = implode(', ', array_fill(0, count($ssCols), '?'));
-            $insSs = $pdo->prepare("INSERT INTO `cbt2_cbt_soal_siswa` ({$colSql}) VALUES ({$place})");
+            $rowPlace = '(' . implode(', ', array_fill(0, count($ssCols), '?')) . ')';
             $finalSoals = [];
-            foreach ($newSoalSiswaRows as $ssRow) {
+            foreach (array_chunk($newSoalSiswaRows, 50) as $chunk) {
                 $sVals = [];
-                foreach ($ssCols as $c) {
-                    $v = $ssRow[$c] ?? null;
-                    if ($schemas['cbt_soal_siswa'][$c] === 'double') {
-                        $sVals[] = is_numeric($v) ? (float)$v : 0;
-                    } else {
-                        $sVals[] = $v === null ? '' : (string)$v;
+                foreach ($chunk as $ssRow) {
+                    foreach ($ssCols as $c) {
+                        $v = $ssRow[$c] ?? null;
+                        if ($schemas['cbt_soal_siswa'][$c] === 'double') {
+                            $sVals[] = is_numeric($v) ? (float)$v : 0;
+                        } else {
+                            $sVals[] = $v === null ? '' : (string)$v;
+                        }
                     }
+                    $finalSoals[] = $castRow($ssRow, $schemas['cbt_soal_siswa'], []);
                 }
+                $multiPlace = implode(', ', array_fill(0, count($chunk), $rowPlace));
+                $insSs = $pdo->prepare("INSERT INTO `cbt2_cbt_soal_siswa` ({$colSql}) VALUES {$multiPlace}");
                 $insSs->execute($sVals);
-                $finalSoals[] = $castRow($ssRow, $schemas['cbt_soal_siswa'], []);
             }
         } else {
             $finalSoals = [];

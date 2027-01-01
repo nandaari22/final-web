@@ -30,13 +30,30 @@ if ($cbt2IsClassAccount && !$cbt2HasCustomMenus) {
 $cbt2AdminOnlySections = ['cbtjenis', 'cbtsesi', 'cbtruang', 'cbtsesisiswa', 'cbtnomorpeserta', 'cbtpengawas'];
 $cbt2StudentOnlySections = ['siswa-cbt', 'siswa-materi', 'siswa-tugas', 'siswa-nilai', 'siswa-absensi', 'siswa-catatan'];
 
-$cbt2Db = cbt2LoadDb();
-if (is_array($state ?? null)) {
-    cbt2SyncFromMainState($cbt2Db, $state);
-} else {
-    cbt2SyncMapelFromMain($cbt2Db);
+$cbt2UseStudentFastSsr = $cbt2IsStudent
+    && $cbt2ActiveSection === 'siswa-cbt'
+    && !$cbt2IsClassAccount
+    && class_exists('Database')
+    && !Database::isJsonMode()
+    && function_exists('cbt2LoadStudentPortalDbMysql');
+
+$cbt2Db = $cbt2UseStudentFastSsr ? cbt2LoadStudentPortalDbMysql($user ?? []) : null;
+if ($cbt2Db === null) {
+    $cbt2Db = cbt2LoadDb();
+    $cbt2SyncState = $state ?? null;
+    if ($cbt2UseStudentFastSsr && class_exists('SchoolRepository')) {
+        $cbt2FullState = SchoolRepository::getStateForMenu('ujian-cbt-2-dashboard');
+        if (is_array($cbt2FullState)) {
+            $cbt2SyncState = $cbt2FullState;
+        }
+    }
+    if (is_array($cbt2SyncState)) {
+        cbt2SyncFromMainState($cbt2Db, $cbt2SyncState);
+    } else {
+        cbt2SyncMapelFromMain($cbt2Db);
+    }
+    cbt2MaybeRotateToken($cbt2Db);
 }
-cbt2MaybeRotateToken($cbt2Db);
 $cbt2ActiveTp = cbt2ActiveTp($cbt2Db);
 $cbt2ActiveSmt = cbt2ActiveSmt($cbt2Db);
 $cbt2MapelMap = cbt2IndexBy($cbt2Db['master_mapel'] ?? [], 'id_mapel');

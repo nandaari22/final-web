@@ -252,7 +252,7 @@ function connectMysqlPdo(?string $dbName): PDO
 
 final class Database
 {
-    private const SCHEMA_BOOT_VERSION = '2027-01-01-cbt-v3';
+    private const SCHEMA_BOOT_VERSION = '2027-01-01-cbt-v4';
     private static ?PDO $pdo = null;
     private static bool $schemaChecked = false;
     private static bool $schemaBootVerified = false;

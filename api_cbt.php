@@ -140,7 +140,7 @@ $cbtArchive = static function (string $categoryLabel, string $title, string $det
 $dbFile = Database::getJsonDataDir() . '/cbt_database.json';
 
 $action = trim((string)($_GET['action'] ?? 'bootstrap'));
-$fastHotActions = ['exam_heartbeat', 'save_answer', 'save_ragu', 'finish_exam'];
+$fastHotActions = ['exam_start', 'exam_heartbeat', 'save_answer', 'save_ragu', 'finish_exam'];
 $useMysqlFastPath = !Database::isJsonMode() && in_array($action, $fastHotActions, true);
 $db = $useMysqlFastPath ? [] : cbtLoadDb($dbFile);
 $body = cbtReadBody();
@@ -285,6 +285,232 @@ switch ($action) {
         break;
 
     case 'exam_start':
+        $token = strtoupper(trim((string)($body['token'] ?? '')));
+        if ($useMysqlFastPath) {
+            $nomerUjian = cbtEnforceStudentOwnershipFast($user, $isStaff, (string)($body['nomerUjian'] ?? ''));
+            $pdo = Database::getConnection();
+            sksdEnsureCbtTables($pdo);
+
+            $uRows = sksdCbtMysqlQuery(
+                $pdo,
+                'cbt_ujian',
+                "WHERE UPPER(TRIM(`XTokenUjian`)) = UPPER(?) AND `XStatusUjian` = '1' LIMIT 1",
+                [$token]
+            );
+            $exam = $uRows[0] ?? null;
+            if (!$exam) {
+                cbtRespond(['error' => 'Token ujian tidak valid atau tidak aktif.'], 400);
+            }
+
+            if ($nomerUjian === '' && $isStaff) {
+                $firstS = sksdCbtMysqlQuery($pdo, 'cbt_siswa', 'ORDER BY `Urut` ASC LIMIT 1');
+                $student = $firstS[0] ?? null;
+                $nomerUjian = (string)($student['XNomerUjian'] ?? '');
+            } else {
+                $sRows = sksdCbtMysqlQuery($pdo, 'cbt_siswa', 'WHERE `XNomerUjian` = ? LIMIT 1', [$nomerUjian]);
+                $student = $sRows[0] ?? null;
+            }
+            if (!$student) {
+                cbtRespond(['error' => 'Data peserta tidak ditemukan.'], 404);
+            }
+
+            if (!$isStaff) {
+                $examKelas = (string)($exam['XKodeKelas'] ?? 'ALL');
+                $stuKelas = (string)($student['XKodeKelas'] ?? '');
+                if (!cbtExamMatchesStudentKelas($examKelas, $stuKelas)) {
+                    cbtRespond(['error' => 'Ujian ini bukan untuk kelas Anda (' . ($stuKelas !== '' ? $stuKelas : '-') . ').'], 403);
+                }
+                $examSesi = (int)($exam['XSesi'] ?? 0);
+                $stuSesi = (int)($student['XSesi'] ?? 0);
+                if ($examSesi > 0 && $stuSesi > 0 && $examSesi !== $stuSesi) {
+                    cbtRespond(['error' => 'Sesi ujian Anda (Sesi ' . $stuSesi . ') tidak sesuai dengan jadwal ini (Sesi ' . $examSesi . ').'], 403);
+                }
+            }
+
+            $suRows = sksdCbtMysqlQuery(
+                $pdo,
+                'cbt_siswa_ujian',
+                'WHERE `XNomerUjian` = ? AND UPPER(`XTokenUjian`) = UPPER(?) LIMIT 1',
+                [$nomerUjian, $token]
+            );
+            $attempt = $suRows[0] ?? null;
+            if ($attempt !== null && ($attempt['XStatusUjian'] ?? '') === '9') {
+                cbtRespond(['error' => 'Status Tes sudah SELESAI untuk token ini. Hubungi proktor/admin untuk reset login.'], 409);
+            }
+            $examSched = cbtEvaluateExamSchedule($exam);
+            if ($examSched['state'] === 'upcoming' || $examSched['state'] === 'ended') {
+                cbtRespond(['error' => $examSched['message']], 403);
+            }
+
+            $kodeSoal = (string)($exam['XKodeSoal'] ?? '');
+            $soalAll = sksdCbtMysqlQuery($pdo, 'cbt_soal', 'WHERE `XKodeSoal` = ?', [$kodeSoal], 'ORDER BY `XNomerSoal` ASC');
+
+            if ($attempt === null) {
+                $paketRows = sksdCbtMysqlQuery($pdo, 'cbt_paketsoal', 'WHERE `XKodeSoal` = ? LIMIT 1', [$kodeSoal]);
+                $paketForExam = $paketRows[0] ?? null;
+
+                $limitPg = cbtNormalizeOptionalLimit($exam['XTampilPilGanda'] ?? ($paketForExam['XTampilPilGanda'] ?? null));
+                $limitEsai = cbtNormalizeOptionalLimit($exam['XTampilEsai'] ?? ($paketForExam['XTampilEsai'] ?? null));
+
+                $acakExam = strtoupper((string)($exam['XAcakSoal'] ?? 'Y')) === 'Y';
+                $pgFixed = array_values(array_filter($soalAll, static fn($q) => (int)($q['XJenisSoal'] ?? 1) === 1 && ($q['XAcakSoal'] ?? 'A') === 'T'));
+                $pgRand = array_values(array_filter($soalAll, static fn($q) => (int)($q['XJenisSoal'] ?? 1) === 1 && ($q['XAcakSoal'] ?? 'A') !== 'T'));
+                $esaiFixed = array_values(array_filter($soalAll, static fn($q) => (int)($q['XJenisSoal'] ?? 1) === 2 && ($q['XAcakSoal'] ?? 'A') === 'T'));
+                $esaiRand = array_values(array_filter($soalAll, static fn($q) => (int)($q['XJenisSoal'] ?? 1) === 2 && ($q['XAcakSoal'] ?? 'A') !== 'T'));
+                if ($acakExam) {
+                    shuffle($pgRand);
+                    shuffle($esaiRand);
+                }
+                $orderedPg = $acakExam ? array_merge($pgFixed, $pgRand) : array_values(array_filter($soalAll, static fn($q) => (int)($q['XJenisSoal'] ?? 1) === 1));
+                $orderedEsai = $acakExam ? array_merge($esaiFixed, $esaiRand) : array_values(array_filter($soalAll, static fn($q) => (int)($q['XJenisSoal'] ?? 1) === 2));
+                if ($limitPg !== null) {
+                    $orderedPg = array_slice($orderedPg, 0, $limitPg);
+                }
+                if ($limitEsai !== null) {
+                    $orderedEsai = array_slice($orderedEsai, 0, $limitEsai);
+                }
+                $questions = array_merge($orderedPg, $orderedEsai);
+
+                $newAttempt = [
+                    'Urut' => 0,
+                    'XNomerUjian' => $nomerUjian,
+                    'XNISN' => (string)($student['XNIK'] ?? $nomerUjian),
+                    'XKodeKelas' => $student['XKodeKelas'] ?? 'UMUM',
+                    'XKodeMapel' => $exam['XKodeMapel'] ?? '',
+                    'XKodeSoal' => $kodeSoal,
+                    'XPilGanda' => count($orderedPg),
+                    'XEsai' => count($orderedEsai),
+                    'XJumSoal' => count($questions),
+                    'XTglUjian' => date('Y-m-d H:i:s'),
+                    'XJamUjian' => (string)($exam['XJamUjian'] ?? date('H:i:s')),
+                    'XMulaiUjian' => date('H:i:s'),
+                    'XLastUpdate' => date('H:i:s'),
+                    'XSisaWaktu' => (string)($exam['XLamaUjian'] ?? '01:00:00'),
+                    'XLamaUjian' => (string)($exam['XLamaUjian'] ?? '01:00:00'),
+                    'XTargetUjian' => (string)($exam['XBatasMasuk'] ?? '23:59:00'),
+                    'XTokenUjian' => $exam['XTokenUjian'] ?? $token,
+                    'XSelesaiUjian' => '',
+                    'XSetId' => (string)($exam['XSetId'] ?? '2026/2027'),
+                    'XKodeUjian' => (string)($exam['XKodeUjian'] ?? 'UH'),
+                    'XSesi' => (int)($student['XSesi'] ?? 1),
+                    'XStatusUjian' => '1',
+                    'XKodeSekolah' => (string)($student['XKodeSekolah'] ?? ''),
+                ];
+
+                $optCount = max(2, min(5, (int)($exam['XJumPilihan'] ?? 5)));
+                $urut = 1;
+                $createdJawaban = [];
+                foreach ($questions as $q) {
+                    $baseOpts = range(1, $optCount);
+                    $finalOpts = $baseOpts;
+                    if ((int)($q['XJenisSoal'] ?? 1) === 1 && strtoupper((string)($q['XAcakOpsi'] ?? 'Y')) === 'Y') {
+                        shuffle($finalOpts);
+                    }
+                    $createdJawaban[] = [
+                        'Urutan' => 0,
+                        'Urut' => $urut++,
+                        'XNomerUjian' => $nomerUjian,
+                        'XUserJawab' => $nomerUjian,
+                        'XKodeUjian' => $exam['XKodeUjian'] ?? 'UH',
+                        'XKodeKelas' => $student['XKodeKelas'] ?? 'UMUM',
+                        'XKodeJurusan' => $student['XKodeJurusan'] ?? 'UMUM',
+                        'XKodeSoal' => $kodeSoal,
+                        'XKodeMapel' => $exam['XKodeMapel'] ?? '',
+                        'XTokenUjian' => $exam['XTokenUjian'] ?? $token,
+                        'XNomerSoal' => $q['XNomerSoal'] ?? $urut,
+                        'XJenisSoal' => (int)($q['XJenisSoal'] ?? 1),
+                        'XA' => $finalOpts[0] ?? 0,
+                        'XB' => $finalOpts[1] ?? 0,
+                        'XC' => $finalOpts[2] ?? 0,
+                        'XD' => $finalOpts[3] ?? 0,
+                        'XE' => $finalOpts[4] ?? 0,
+                        'XJawaban' => '',
+                        'XJawabanEsai' => '',
+                        'XKunciJawaban' => (string)($q['XKunciJawaban'] ?? '1'),
+                        'XRagu' => '0',
+                        'XNilai' => 0,
+                        'XNilaiEsai' => 0,
+                        'XTglJawab' => date('Y-m-d'),
+                        'XJamJawab' => date('H:i:s'),
+                    ];
+                }
+                sksdCbtMysqlInsertExamStart($newAttempt, $createdJawaban);
+                $suReload = sksdCbtMysqlQuery(
+                    $pdo,
+                    'cbt_siswa_ujian',
+                    'WHERE `XNomerUjian` = ? AND UPPER(`XTokenUjian`) = UPPER(?) LIMIT 1',
+                    [$nomerUjian, $token]
+                );
+                $attempt = $suReload[0] ?? $newAttempt;
+                if (($attempt['XStatusUjian'] ?? '') === '9') {
+                    cbtRespond(['error' => 'Status Tes sudah SELESAI untuk token ini. Hubungi proktor/admin untuk reset login.'], 409);
+                }
+            }
+
+            $answers = sksdCbtMysqlQuery(
+                $pdo,
+                'cbt_jawaban',
+                'WHERE (`XUserJawab` = ? OR `XNomerUjian` = ?) AND UPPER(`XTokenUjian`) = UPPER(?)',
+                [$nomerUjian, $nomerUjian, $token],
+                'ORDER BY `Urut` ASC'
+            );
+
+            $soalByNo = [];
+            foreach ($soalAll as $sq) {
+                $soalByNo[(int)($sq['XNomerSoal'] ?? 0)] = $sq;
+            }
+            $items = [];
+            foreach ($answers as $ans) {
+                $qFound = $soalByNo[(int)($ans['XNomerSoal'] ?? 0)] ?? null;
+                $options = [];
+                if ($qFound && (int)($qFound['XJenisSoal'] ?? 1) === 1) {
+                    $slotMap = ['A' => (int)($ans['XA'] ?? 1), 'B' => (int)($ans['XB'] ?? 2), 'C' => (int)($ans['XC'] ?? 3), 'D' => (int)($ans['XD'] ?? 4), 'E' => (int)($ans['XE'] ?? 5)];
+                    foreach ($slotMap as $letter => $num) {
+                        if ($num < 1 || $num > 5) {
+                            continue;
+                        }
+                        $txt = trim((string)($qFound['XJawab' . $num] ?? ''));
+                        $rawOptImg = trim((string)($qFound['XGambarJawab' . $num] ?? ''));
+                        $img = $rawOptImg !== '' ? normalizeMediaUrl($rawOptImg) : '';
+                        if ($txt !== '' || $img !== '') {
+                            $options[] = ['letter' => $letter, 'num' => $num, 'text' => $txt, 'image' => $img];
+                        }
+                    }
+                }
+                $safeAns = $ans;
+                if (!$isStaff) {
+                    unset($safeAns['XKunciJawaban'], $safeAns['XNilai']);
+                }
+                $items[] = [
+                    'answer' => $safeAns,
+                    'question' => $qFound ? [
+                        'Urut' => $qFound['Urut'] ?? 0,
+                        'XNomerSoal' => $qFound['XNomerSoal'] ?? 1,
+                        'XJenisSoal' => $qFound['XJenisSoal'] ?? 1,
+                        'XTanya' => $qFound['XTanya'] ?? '',
+                        'XGambarTanya' => !empty($qFound['XGambarTanya']) ? normalizeMediaUrl((string)$qFound['XGambarTanya']) : '',
+                        'XAudioTanya' => !empty($qFound['XAudioTanya']) ? normalizeMediaUrl((string)$qFound['XAudioTanya']) : '',
+                        'XVideoTanya' => !empty($qFound['XVideoTanya']) ? normalizeMediaUrl((string)$qFound['XVideoTanya']) : '',
+                    ] : null,
+                    'options' => $options,
+                ];
+            }
+            $mRows = sksdCbtMysqlQuery($pdo, 'cbt_mapel', 'WHERE `XKodeMapel` = ? LIMIT 1', [(string)($exam['XKodeMapel'] ?? '')]);
+            $exam['XNamaMapel'] = (string)($mRows[0]['XNamaMapel'] ?? ($exam['XKodeMapel'] ?? ''));
+            $serverRemSec = is_array($attempt) ? cbtComputeServerRemainingSeconds($attempt, $exam) : cbtParseDurationSeconds((string)($exam['XLamaUjian'] ?? '01:00:00'));
+            if (is_array($attempt)) {
+                $attempt['XSisaWaktu'] = cbtFormatDurationSeconds($serverRemSec);
+            }
+            cbtRespond([
+                'attempt' => $attempt,
+                'exam' => $exam,
+                'items' => $items,
+                'remainingSec' => $serverRemSec,
+                'serverNowMs' => (int)round(microtime(true) * 1000),
+            ]);
+            break;
+        }
+
         $nomerUjian = cbtEnforceStudentOwnership($db, $user, $isStaff, (string)($body['nomerUjian'] ?? ''));
         $token = strtoupper(trim((string)($body['token'] ?? '')));
         $exam = null;

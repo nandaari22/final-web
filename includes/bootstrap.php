@@ -1917,23 +1917,39 @@ function presenceHeartbeat(string $sessionId, array $user, string $className = '
         try {
             $pdo = Database::getConnection();
             $runUpsert = static function () use ($pdo, $sid, $portal, $userId, $username, $name, $role, $clsName, $menuLabel, $ipAddress, $now): void {
-                $cutoff = $now - SKSD_PRESENCE_TTL_SEC;
-                $del = $pdo->prepare('DELETE FROM `online_presence` WHERE `last_seen` < ?');
-                $del->execute([$cutoff]);
-
-                $prevStmt = $pdo->prepare('SELECT `user_id`, `ip_address`, `logged_in_at` FROM `online_presence` WHERE `session_id` = ? LIMIT 1');
-                $prevStmt->execute([$sid]);
-                $prevRow = $prevStmt->fetch(PDO::FETCH_ASSOC);
-                $sameIp = !$prevRow || $ipAddress === '' || (string)($prevRow['ip_address'] ?? '') === '' || (string)($prevRow['ip_address'] ?? '') === $ipAddress;
-                $loggedInAt = ($prevRow && (string)($prevRow['user_id'] ?? '') === $userId && $sameIp && !empty($prevRow['logged_in_at']))
-                    ? (int)$prevRow['logged_in_at']
-                    : $now;
+                $gcStamp = Database::getJsonDataDir() . '/.presence_gc.stamp';
+                $lastGc = @filemtime($gcStamp);
+                if ($lastGc === false || ($now - (int)$lastGc) >= 20) {
+                    $dir = dirname($gcStamp);
+                    if (!is_dir($dir)) {
+                        @mkdir($dir, 0775, true);
+                    }
+                    @touch($gcStamp, $now);
+                    $cutoff = $now - SKSD_PRESENCE_TTL_SEC;
+                    $del = $pdo->prepare('DELETE FROM `online_presence` WHERE `last_seen` < ?');
+                    $del->execute([$cutoff]);
+                }
 
                 $stmt = $pdo->prepare(
-                    'REPLACE INTO `online_presence` (`session_id`, `portal`, `user_id`, `username`, `name`, `role`, `class_name`, `active_menu_label`, `ip_address`, `logged_in_at`, `last_seen`)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                    'INSERT INTO `online_presence` (`session_id`, `portal`, `user_id`, `username`, `name`, `role`, `class_name`, `active_menu_label`, `ip_address`, `logged_in_at`, `last_seen`)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     ON DUPLICATE KEY UPDATE
+                       `logged_in_at` = IF(`user_id` = ? AND (`ip_address` = \'\' OR ? = \'\' OR `ip_address` = ?) AND `logged_in_at` IS NOT NULL AND `logged_in_at` > 0, `logged_in_at`, ?),
+                       `portal` = ?,
+                       `user_id` = ?,
+                       `username` = ?,
+                       `name` = ?,
+                       `role` = ?,
+                       `class_name` = ?,
+                       `active_menu_label` = ?,
+                       `ip_address` = ?,
+                       `last_seen` = ?'
                 );
-                $stmt->execute([$sid, $portal, $userId, $username, $name, $role, $clsName, $menuLabel, $ipAddress, $loggedInAt, $now]);
+                $stmt->execute([
+                    $sid, $portal, $userId, $username, $name, $role, $clsName, $menuLabel, $ipAddress, $now, $now,
+                    $userId, $ipAddress, $ipAddress, $now,
+                    $portal, $userId, $username, $name, $role, $clsName, $menuLabel, $ipAddress, $now,
+                ]);
             };
             try {
                 $runUpsert();

@@ -332,6 +332,37 @@ function cbtResolveOwnStudentNomerFast(array $user): ?string
     return $nisCandidate !== '' ? $nisCandidate : null;
 }
 
+function cbtLoadStudentPortalDbMysql(array $user): ?array
+{
+    if (Database::isJsonMode() || !function_exists('sksdCbtMysqlQuery')) {
+        return null;
+    }
+    $pdo = Database::getConnection();
+    sksdEnsureCbtTables($pdo);
+
+    $nomerUjian = cbtResolveOwnStudentNomerFast($user);
+    $stuRows = [];
+    if ($nomerUjian !== null && $nomerUjian !== '') {
+        $stuRows = sksdCbtMysqlQuery($pdo, 'cbt_siswa', 'WHERE `XNomerUjian` = ? LIMIT 1', [$nomerUjian]);
+    }
+    if (count($stuRows) === 0) {
+        return null;
+    }
+
+    $resolvedNomer = (string)($stuRows[0]['XNomerUjian'] ?? $nomerUjian);
+    $db = sksdCbtDefaultDatabase();
+    $adminRows = sksdCbtMysqlQuery($pdo, 'cbt_admin', 'LIMIT 1');
+    if (count($adminRows) > 0) {
+        $db['cbt_admin'] = $adminRows;
+    }
+    $db['cbt_siswa'] = $stuRows;
+    $db['cbt_ujian'] = sksdCbtMysqlQuery($pdo, 'cbt_ujian', "WHERE `XStatusUjian` = '1' ORDER BY `Urut` ASC");
+    $db['cbt_mapel'] = sksdCbtMysqlQuery($pdo, 'cbt_mapel', '', [], 'ORDER BY `Urut` ASC');
+    $db['cbt_paketsoal'] = sksdCbtMysqlQuery($pdo, 'cbt_paketsoal', '', [], 'ORDER BY `Urut` ASC');
+    $db['cbt_siswa_ujian'] = sksdCbtMysqlQuery($pdo, 'cbt_siswa_ujian', 'WHERE `XNomerUjian` = ?', [$resolvedNomer], 'ORDER BY `Urut` ASC');
+    return $db;
+}
+
 function cbtNormalizeOptionalLimit($raw): ?int
 {
     if ($raw === null || $raw === '') {
