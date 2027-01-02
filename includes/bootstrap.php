@@ -1555,6 +1555,56 @@ function presenceMutateJsonFile(callable $mutator): array
     }
 }
 
+function presenceReadJsonFileReadOnly(int $now): array
+{
+    $path = presenceJsonFilePath();
+    if (!@is_file($path)) {
+        return [];
+    }
+    $fp = @fopen($path, 'r');
+    if ($fp === false) {
+        return [];
+    }
+    try {
+        @flock($fp, LOCK_SH);
+        $raw = stream_get_contents($fp);
+        $decoded = is_string($raw) && trim($raw) !== '' ? json_decode($raw, true) : null;
+        if (!is_array($decoded)) {
+            return [];
+        }
+        $fresh = [];
+        foreach ($decoded as $sid => $entry) {
+            if (!is_array($entry)) {
+                continue;
+            }
+            $lastSeen = (int)($entry['lastSeen'] ?? 0);
+            if ($now - $lastSeen <= SKSD_PRESENCE_TTL_SEC) {
+                $fresh[(string)$sid] = $entry;
+            }
+        }
+        return $fresh;
+    } finally {
+        @flock($fp, LOCK_UN);
+        @fclose($fp);
+    }
+}
+
+function presenceThrottleGc(PDO $pdo, int $now): void
+{
+    $gcStamp = Database::getJsonDataDir() . '/.presence_gc.stamp';
+    $lastGc = @filemtime($gcStamp);
+    if ($lastGc === false || ($now - (int)$lastGc) >= 20) {
+        $dir = dirname($gcStamp);
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0775, true);
+        }
+        @touch($gcStamp, $now);
+        $cutoff = $now - SKSD_PRESENCE_TTL_SEC;
+        $del = $pdo->prepare('DELETE FROM `online_presence` WHERE `last_seen` < ?');
+        $del->execute([$cutoff]);
+    }
+}
+
 function ensureMysqlPresenceTable(PDO $pdo): void
 {
     $pdo->exec(
@@ -1759,6 +1809,56 @@ function presenceMutateHistoryFile(callable $mutator): array
     }
 }
 
+function presenceReadHistoryFileReadOnly(int $now): array
+{
+    $path = presenceHistoryJsonFilePath();
+    if (!@is_file($path)) {
+        return [];
+    }
+    $fp = @fopen($path, 'r');
+    if ($fp === false) {
+        return [];
+    }
+    try {
+        @flock($fp, LOCK_SH);
+        $raw = stream_get_contents($fp);
+        $decoded = is_string($raw) && trim($raw) !== '' ? json_decode($raw, true) : null;
+        if (!is_array($decoded)) {
+            return [];
+        }
+        $cutoffDate = presenceJakartaDate($now - (60 * 86400));
+        $out = [];
+        foreach ($decoded as $entry) {
+            if (!is_array($entry)) {
+                continue;
+            }
+            $d = trim((string)($entry['date'] ?? ''));
+            if ($d === '' || $d < $cutoffDate) {
+                continue;
+            }
+            $portal = (string)($entry['portal'] ?? 'staff') === 'student' ? 'student' : 'staff';
+            $accKey = trim((string)($entry['accountKey'] ?? ''));
+            if ($accKey === '') {
+                $accKey = presenceDailyAccountKey(
+                    $portal,
+                    (string)($entry['userId'] ?? ''),
+                    (string)($entry['username'] ?? ''),
+                    (string)($entry['name'] ?? ''),
+                    (string)($entry['role'] ?? 'guru'),
+                    (string)($entry['className'] ?? '')
+                );
+            }
+            $entry['accountKey'] = $accKey;
+            $entry['portal'] = $portal;
+            $out[] = $entry;
+        }
+        return $out;
+    } finally {
+        @flock($fp, LOCK_UN);
+        @fclose($fp);
+    }
+}
+
 function presenceRecordDailyActivity(
     string $sid,
     string $portal,
@@ -1917,18 +2017,7 @@ function presenceHeartbeat(string $sessionId, array $user, string $className = '
         try {
             $pdo = Database::getConnection();
             $runUpsert = static function () use ($pdo, $sid, $portal, $userId, $username, $name, $role, $clsName, $menuLabel, $ipAddress, $now): void {
-                $gcStamp = Database::getJsonDataDir() . '/.presence_gc.stamp';
-                $lastGc = @filemtime($gcStamp);
-                if ($lastGc === false || ($now - (int)$lastGc) >= 20) {
-                    $dir = dirname($gcStamp);
-                    if (!is_dir($dir)) {
-                        @mkdir($dir, 0775, true);
-                    }
-                    @touch($gcStamp, $now);
-                    $cutoff = $now - SKSD_PRESENCE_TTL_SEC;
-                    $del = $pdo->prepare('DELETE FROM `online_presence` WHERE `last_seen` < ?');
-                    $del->execute([$cutoff]);
-                }
+                presenceThrottleGc($pdo, $now);
 
                 $stmt = $pdo->prepare(
                     'INSERT INTO `online_presence` (`session_id`, `portal`, `user_id`, `username`, `name`, `role`, `class_name`, `active_menu_label`, `ip_address`, `logged_in_at`, `last_seen`)
@@ -2073,12 +2162,12 @@ function presenceGetSummary(): array
     $cutoff = $now - SKSD_PRESENCE_TTL_SEC;
     $rawRows = [];
 
+    $mysqlOk = false;
     if (!Database::isJsonMode()) {
         try {
             $pdo = Database::getConnection();
-            $runRead = static function () use ($pdo, $cutoff): array {
-                $del = $pdo->prepare('DELETE FROM `online_presence` WHERE `last_seen` < ?');
-                $del->execute([$cutoff]);
+            $runRead = static function () use ($pdo, $cutoff, $now): array {
+                presenceThrottleGc($pdo, $now);
                 $stmt = $pdo->prepare(
                     'SELECT `session_id`, `portal`, `user_id`, `username`, `name`, `role`, `class_name`, `active_menu_label`, `ip_address`, `logged_in_at`, `last_seen`
                      FROM `online_presence` WHERE `last_seen` >= ? ORDER BY `last_seen` DESC'
@@ -2089,6 +2178,7 @@ function presenceGetSummary(): array
             $readRows = [];
             try {
                 $readRows = $runRead();
+                $mysqlOk = true;
             } catch (PDOException $e) {
                 $msg = $e->getMessage();
                 $code = (string)$e->getCode();
@@ -2100,6 +2190,7 @@ function presenceGetSummary(): array
                 ) {
                     ensureMysqlPresenceTable($pdo);
                     $readRows = $runRead();
+                    $mysqlOk = true;
                 }
             }
             foreach ($readRows as $r) {
@@ -2123,8 +2214,10 @@ function presenceGetSummary(): array
         }
     }
 
-    // Gabungkan pula berkas fallback JSON agar pengguna tetap terbaca meski salah satu permintaan memakai jalur fallback
-    $jsonRows = presenceMutateJsonFile(static fn (array $entries): array => $entries);
+    // Baca fallback JSON secara read-only hanya jika mode JSON, MySQL gagal, atau ada tulis fallback baru-baru ini
+    $jsonPresencePath = presenceJsonFilePath();
+    $hasRecentJsonFallback = !$mysqlOk || (@is_file($jsonPresencePath) && ((int)@filemtime($jsonPresencePath)) >= ($now - SKSD_PRESENCE_TTL_SEC));
+    $jsonRows = $hasRecentJsonFallback ? presenceReadJsonFileReadOnly($now) : [];
     foreach ($jsonRows as $entry) {
         if (!is_array($entry)) {
             continue;
@@ -2247,6 +2340,7 @@ function presenceGetDailyHistory(string $requestedDate = ''): array
         ];
     };
 
+    $mysqlHistoryOk = false;
     if (!Database::isJsonMode()) {
         try {
             $pdo = Database::getConnection();
@@ -2261,12 +2355,14 @@ function presenceGetDailyHistory(string $requestedDate = ''): array
             $res = ['dates' => [], 'rows' => []];
             try {
                 $res = $readHistory();
+                $mysqlHistoryOk = true;
             } catch (PDOException $e) {
                 $msg = $e->getMessage();
                 $code = (string)$e->getCode();
                 if (str_contains($msg, 'presence_daily_history') || str_contains($code, '42S02') || str_contains($code, '42S22')) {
                     ensureMysqlPresenceTable($pdo);
                     $res = $readHistory();
+                    $mysqlHistoryOk = true;
                 }
             }
             foreach ($res['dates'] as $d) {
@@ -2297,7 +2393,9 @@ function presenceGetDailyHistory(string $requestedDate = ''): array
         }
     }
 
-    $jsonHistory = presenceMutateHistoryFile(static fn (array $entries): array => $entries);
+    $jsonHistoryPath = presenceHistoryJsonFilePath();
+    $hasRecentHistoryJson = !$mysqlHistoryOk || (@is_file($jsonHistoryPath) && ((int)@filemtime($jsonHistoryPath)) >= ($now - 3600));
+    $jsonHistory = $hasRecentHistoryJson ? presenceReadHistoryFileReadOnly($now) : [];
     foreach ($jsonHistory as $item) {
         if (!is_array($item)) {
             continue;

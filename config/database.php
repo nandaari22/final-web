@@ -410,6 +410,11 @@ final class Database
             $stampPath = self::schemaBootStampPath();
             $expectedSig = self::schemaBootSignature();
             if (@is_file($stampPath) && trim((string)@file_get_contents($stampPath)) === $expectedSig) {
+                $stampMtime = (int)@filemtime($stampPath);
+                if ($stampMtime > 0 && (time() - $stampMtime) < 300) {
+                    self::$schemaBootVerified = true;
+                    return;
+                }
                 $tChk = $pdo->query(
                     "SELECT COUNT(*) FROM `information_schema`.`tables`
                      WHERE `table_schema` = DATABASE()
@@ -417,6 +422,7 @@ final class Database
                 );
                 if ($tChk && (int)$tChk->fetchColumn() >= 4) {
                     $tChk->closeCursor();
+                    @touch($stampPath);
                     self::$schemaBootVerified = true;
                     return;
                 }

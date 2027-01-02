@@ -414,7 +414,7 @@ final class SchoolRepository
             ]);
         }
 
-        if (isset($need['simClasses']) || isset($need['simStudents'])) {
+        if ((isset($need['simClasses']) || isset($need['simStudents'])) && !Database::isSchemaBootVerified()) {
             self::ensureSimulationTables($pdo);
         }
 

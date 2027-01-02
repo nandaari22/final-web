@@ -8,7 +8,7 @@ let calClassListFilter = 'ALL';
 let calDailyStatusFilter = 'ALL';
 let calDailySearchQuery = '';
 let calAutoSyncEnabled = true;
-let calAutoSyncCountdown = 10;
+let calAutoSyncCountdown = 30;
 let calIsSyncing = false;
 let calLastSyncAt = '';
 let calSyncIntervalId = null;
@@ -602,7 +602,7 @@ async function performCalendarSync() {
     if (res && Array.isArray(res.absences)) ABS_ABSENCES = res.absences;
     if (res && Array.isArray(res.fullAttendance)) ABS_FULL = res.fullAttendance;
     calLastSyncAt = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    calAutoSyncCountdown = 10;
+    calAutoSyncCountdown = 30;
     renderCalendarSection();
   } catch (e) {
     // Abaikan kesalahan sementara jaringan
@@ -614,7 +614,7 @@ async function performCalendarSync() {
 
 function toggleCalendarAutoSync() {
   calAutoSyncEnabled = !calAutoSyncEnabled;
-  if (calAutoSyncEnabled) calAutoSyncCountdown = 10;
+  if (calAutoSyncEnabled) calAutoSyncCountdown = 30;
   updateCalSyncUi();
 }
 
@@ -671,7 +671,7 @@ function triggerManualCalendarSync() {
         if (!calAutoSyncEnabled || document.hidden || calIsSyncing) return;
         calAutoSyncCountdown -= 1;
         if (calAutoSyncCountdown <= 0) {
-          calAutoSyncCountdown = 10;
+          calAutoSyncCountdown = 30;
           performCalendarSync();
         } else {
           updateCalSyncUi();

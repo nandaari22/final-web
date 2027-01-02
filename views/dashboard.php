@@ -1326,56 +1326,51 @@ function dxFilterRankLevel(level) {
     });
   }
 
-  function syncDashStats() {
+  var lastDashSyncAt = 0;
+  function syncDashStats(force) {
     if (!window.SKSD || typeof window.SKSD.get !== 'function') return;
-    window.SKSD.get('state', {
-      sections: 'classes,students,absences,fullAttendance,curhat',
-      _t: String(Date.now())
+    if (document.visibilityState === 'hidden') return;
+    var nowMs = Date.now();
+    if (!force && (nowMs - lastDashSyncAt) < 4000) return;
+    lastDashSyncAt = nowMs;
+    window.SKSD.get('dashboard_stats', {
+      _t: String(nowMs)
     }).then(function (st) {
       if (!st || typeof st !== 'object') return;
-      var classes = Array.isArray(st.classes) ? st.classes : [];
-      var students = Array.isArray(st.students) ? st.students : [];
-      var activeStudents = students.filter(function (s) {
-        return String((s && s.status) || '').trim().toLowerCase() === 'aktif';
-      });
-      var absences = Array.isArray(st.absences) ? st.absences : [];
-      var todayAbs = absences.filter(function (a) { return a && a.date === todayIsoDash; });
-      var sakit = todayAbs.filter(function (a) { return a.status === 'Sakit'; }).length;
-      var izin = todayAbs.filter(function (a) { return a.status === 'Izin'; }).length;
-      var alpha = todayAbs.filter(function (a) { return a.status === 'Alpha'; }).length;
-      var fullAtt = Array.isArray(st.fullAttendance) ? st.fullAttendance : [];
-      var todayFull = fullAtt.filter(function (f) { return f && f.date === todayIsoDash; });
-      var curhat = Array.isArray(st.curhat) ? st.curhat : [];
-      var pendingCurhat = curhat.filter(function (c) { return c && c.status === 'Menunggu'; });
+      var classesCnt = Number(st.classesCount || 0);
+      var activeCnt = Number(st.activeStudentsCount || 0);
+      var todayAbsCnt = Number(st.todayAbsCount || 0);
+      var sakit = Number(st.sakitCount || 0);
+      var izin = Number(st.izinCount || 0);
+      var alpha = Number(st.alphaCount || 0);
+      var absentUniq = Number(st.absentUniqueCount || 0);
+      var fullTotalCnt = Number(st.fullTotalCount || 0);
+      var todayFullCnt = Number(st.todayFullCount || 0);
+      var curhatTotalCnt = Number(st.curhatTotalCount || 0);
+      var pendingCurhatCnt = Number(st.pendingCurhatCount || 0);
 
-      var uniqMap = {};
-      todayAbs.forEach(function (a) {
-        var key = (a.studentId && String(a.studentId).trim()) || ((a.classId || '') + '-' + (a.id || ''));
-        uniqMap[key] = true;
-      });
-      var absentUniq = Object.keys(uniqMap).length;
-      var presentCnt = Math.max(0, activeStudents.length - absentUniq);
-      var rate = activeStudents.length > 0
-        ? Math.max(0, Math.min(100, Math.round((presentCnt / activeStudents.length) * 1000) / 10))
+      var presentCnt = Math.max(0, activeCnt - absentUniq);
+      var rate = activeCnt > 0
+        ? Math.max(0, Math.min(100, Math.round((presentCnt / activeCnt) * 1000) / 10))
         : 100;
-      var hasFraction = activeStudents.length > 0 && Math.abs(rate - Math.round(rate)) > 0.001;
+      var hasFraction = activeCnt > 0 && Math.abs(rate - Math.round(rate)) > 0.001;
       var rateLabel = (hasFraction ? rate.toFixed(1) : String(Math.round(rate))) + '%';
 
       var setTxt = function (id, txt) {
         var el = document.getElementById(id);
         if (el && el.textContent !== txt) el.textContent = txt;
       };
-      setTxt('dash-kpi-classes-val', String(classes.length));
-      setTxt('dash-kpi-classes-sub', activeStudents.length + ' siswa aktif terdaftar');
-      setTxt('dash-kpi-abs-val', String(todayAbs.length));
+      setTxt('dash-kpi-classes-val', String(classesCnt));
+      setTxt('dash-kpi-classes-sub', activeCnt + ' siswa aktif terdaftar');
+      setTxt('dash-kpi-abs-val', String(todayAbsCnt));
       setTxt('dash-kpi-abs-sub', 'Sakit ' + sakit + ' · Izin ' + izin + ' · Alpha ' + alpha);
-      setTxt('dash-kpi-full-val', String(fullAtt.length));
-      setTxt('dash-kpi-full-sub', todayFull.length + ' kelas hadir 100% hari ini');
-      setTxt('dash-kpi-curhat-val', String(pendingCurhat.length));
-      setTxt('dash-kpi-curhat-sub', 'Menunggu balasan · ' + curhat.length + ' pesan');
+      setTxt('dash-kpi-full-val', String(fullTotalCnt));
+      setTxt('dash-kpi-full-sub', todayFullCnt + ' kelas hadir 100% hari ini');
+      setTxt('dash-kpi-curhat-val', String(pendingCurhatCnt));
+      setTxt('dash-kpi-curhat-sub', 'Menunggu balasan · ' + curhatTotalCnt + ' pesan');
 
       setTxt('dash-ring-pct', rateLabel);
-      setTxt('dash-ring-sub', presentCnt + ' / ' + activeStudents.length + ' siswa');
+      setTxt('dash-ring-sub', presentCnt + ' / ' + activeCnt + ' siswa');
       setTxt('dash-ring-detail', 'Sakit ' + sakit + ' · Izin ' + izin + ' · Alpha ' + alpha);
       var circle = document.getElementById('dash-ring-circle');
       if (circle && ringCircumference > 0) {
@@ -1388,13 +1383,17 @@ function dxFilterRankLevel(level) {
   if (window.__SKSD_DASH_STATS_TIMER) {
     window.clearInterval(window.__SKSD_DASH_STATS_TIMER);
   }
-  window.__SKSD_DASH_STATS_TIMER = window.setInterval(syncDashStats, 15000);
+  window.__SKSD_DASH_STATS_TIMER = window.setInterval(function () {
+    syncDashStats(false);
+  }, 25000);
   if (!window.__SKSD_DASH_STATS_VIS_BOUND) {
     window.__SKSD_DASH_STATS_VIS_BOUND = true;
     document.addEventListener('visibilitychange', function () {
-      if (document.visibilityState === 'visible') syncDashStats();
+      if (document.visibilityState === 'visible') syncDashStats(false);
     });
-    window.addEventListener('focus', syncDashStats);
+    window.addEventListener('focus', function () {
+      syncDashStats(false);
+    });
   }
 })();
 </script>

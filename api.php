@@ -3,8 +3,6 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/config/config.php';
 require_once __DIR__ . '/includes/repository.php';
-require_once __DIR__ . '/includes/trash_backup.php';
-require_once __DIR__ . '/includes/json_api.php';
 
 $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
 $action = (string)($_GET['action'] ?? $_POST['action'] ?? '');
@@ -29,11 +27,21 @@ if ($method === 'OPTIONS' || in_array($action, $publicCrossOriginActions, true))
 }
 
 try {
-    // Endpoint Publik: State & Holidays (tidak perlu koneksi MySQL untuk holidays / mode JSON)
+    // Endpoint State & Statistik Ringkas Dashboard
     if ($action === 'state' && $method === 'GET') {
         $scope = trim((string)($_GET['scope'] ?? ''));
         if ($scope === 'login') {
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                @session_write_close();
+            }
             jsonResponse(SchoolRepository::getLoginState());
+        }
+        $meState = currentUser();
+        if (!$meState) {
+            jsonResponse(['error' => 'Sesi login telah berakhir. Silakan masuk kembali.'], 401);
+        }
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            @session_write_close();
         }
         $sectionsRaw = trim((string)($_GET['sections'] ?? ''));
         if ($sectionsRaw !== '') {
@@ -43,7 +51,102 @@ try {
         jsonResponse(SchoolRepository::getFullState());
     }
 
+    if ($action === 'dashboard_stats' && $method === 'GET') {
+        $meDash = currentUser();
+        if (!$meDash) {
+            jsonResponse(['error' => 'Sesi login telah berakhir. Silakan masuk kembali.'], 401);
+        }
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            @session_write_close();
+        }
+        $today = todayIso();
+        if (Database::isJsonMode()) {
+            $st = SchoolRepository::getStateForSections(['classes', 'students', 'absences', 'fullAttendance', 'curhat']);
+            $classesCnt = count($st['classes'] ?? []);
+            $activeStudentsCnt = count(array_filter(
+                $st['students'] ?? [],
+                static fn (array $s): bool => strcasecmp(trim((string)($s['status'] ?? '')), 'Aktif') === 0
+            ));
+            $todayAbs = array_values(array_filter(
+                $st['absences'] ?? [],
+                static fn (array $a): bool => (string)($a['date'] ?? '') === $today
+            ));
+            $sakitCnt = count(array_filter($todayAbs, static fn (array $a): bool => (string)($a['status'] ?? '') === 'Sakit'));
+            $izinCnt = count(array_filter($todayAbs, static fn (array $a): bool => (string)($a['status'] ?? '') === 'Izin'));
+            $alphaCnt = count(array_filter($todayAbs, static fn (array $a): bool => (string)($a['status'] ?? '') === 'Alpha'));
+            $uniqMap = [];
+            foreach ($todayAbs as $a) {
+                $sid = trim((string)($a['studentId'] ?? ''));
+                $key = $sid !== '' ? $sid : ((string)($a['classId'] ?? '') . '-' . (string)($a['id'] ?? ''));
+                $uniqMap[$key] = true;
+            }
+            $fullList = $st['fullAttendance'] ?? [];
+            $todayFullCnt = count(array_filter($fullList, static fn (array $f): bool => (string)($f['date'] ?? '') === $today));
+            $curhatList = $st['curhat'] ?? [];
+            $pendingCurhatCnt = count(array_filter($curhatList, static fn (array $c): bool => (string)($c['status'] ?? '') === 'Menunggu'));
+            jsonResponse([
+                'classesCount' => $classesCnt,
+                'activeStudentsCount' => $activeStudentsCnt,
+                'todayAbsCount' => count($todayAbs),
+                'sakitCount' => $sakitCnt,
+                'izinCount' => $izinCnt,
+                'alphaCount' => $alphaCnt,
+                'absentUniqueCount' => count($uniqMap),
+                'fullTotalCount' => count($fullList),
+                'todayFullCount' => $todayFullCnt,
+                'curhatTotalCount' => count($curhatList),
+                'pendingCurhatCount' => $pendingCurhatCnt,
+            ]);
+        }
+
+        $pdoDash = Database::getConnection();
+        $classesCnt = (int)$pdoDash->query('SELECT COUNT(*) FROM `classes`')->fetchColumn();
+        $activeStudentsCnt = (int)$pdoDash->query("SELECT COUNT(*) FROM `students` WHERE LOWER(TRIM(`status`)) = 'aktif'")->fetchColumn();
+
+        $absStmt = $pdoDash->prepare(
+            "SELECT
+                COUNT(*) AS total_abs,
+                COALESCE(SUM(CASE WHEN `status` = 'Sakit' THEN 1 ELSE 0 END), 0) AS sakit_cnt,
+                COALESCE(SUM(CASE WHEN `status` = 'Izin' THEN 1 ELSE 0 END), 0) AS izin_cnt,
+                COALESCE(SUM(CASE WHEN `status` = 'Alpha' THEN 1 ELSE 0 END), 0) AS alpha_cnt,
+                COUNT(DISTINCT CASE WHEN TRIM(COALESCE(`student_id`, '')) <> '' THEN `student_id` ELSE CONCAT(COALESCE(`class_id`, ''), '-', `id`) END) AS uniq_absent
+             FROM `absences`
+             WHERE `date` = ?"
+        );
+        $absStmt->execute([$today]);
+        $absRow = $absStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+        $absStmt->closeCursor();
+
+        $fullStmt = $pdoDash->prepare(
+            'SELECT COUNT(*) AS total_full, COALESCE(SUM(CASE WHEN `date` = ? THEN 1 ELSE 0 END), 0) AS today_full FROM `full_attendance`'
+        );
+        $fullStmt->execute([$today]);
+        $fullRow = $fullStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+        $fullStmt->closeCursor();
+
+        $curRow = $pdoDash->query(
+            "SELECT COUNT(*) AS total_curhat, COALESCE(SUM(CASE WHEN `status` = 'Menunggu' THEN 1 ELSE 0 END), 0) AS pending_curhat FROM `curhat_entries`"
+        )->fetch(PDO::FETCH_ASSOC) ?: [];
+
+        jsonResponse([
+            'classesCount' => $classesCnt,
+            'activeStudentsCount' => $activeStudentsCnt,
+            'todayAbsCount' => (int)($absRow['total_abs'] ?? 0),
+            'sakitCount' => (int)($absRow['sakit_cnt'] ?? 0),
+            'izinCount' => (int)($absRow['izin_cnt'] ?? 0),
+            'alphaCount' => (int)($absRow['alpha_cnt'] ?? 0),
+            'absentUniqueCount' => (int)($absRow['uniq_absent'] ?? 0),
+            'fullTotalCount' => (int)($fullRow['total_full'] ?? 0),
+            'todayFullCount' => (int)($fullRow['today_full'] ?? 0),
+            'curhatTotalCount' => (int)($curRow['total_curhat'] ?? 0),
+            'pendingCurhatCount' => (int)($curRow['pending_curhat'] ?? 0),
+        ]);
+    }
+
     if ($action === 'holidays' && $method === 'GET') {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            @session_write_close();
+        }
         $rawYear = (int)($_GET['year'] ?? date('Y'));
         $year = min(2099, max(2000, $rawYear));
         $refresh = ($_GET['refresh'] ?? '') === '1' || ($_GET['refresh'] ?? '') === 'true';
@@ -55,6 +158,9 @@ try {
     }
 
     if ($action === 'weather' && $method === 'GET') {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            @session_write_close();
+        }
         $loginInfo = SchoolRepository::getLoginState();
         $defaultCity = trim((string)($loginInfo['schoolCity'] ?? 'Tulungagung')) ?: 'Tulungagung';
         $rawLat = isset($_GET['lat']) && is_numeric($_GET['lat']) ? (float)$_GET['lat'] : null;
@@ -68,14 +174,24 @@ try {
     }
 
     if ($action === 'presence_list' && $method === 'GET') {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            @session_write_close();
+        }
         jsonResponse(presenceGetSummary());
     }
 
     if ($action === 'media_drive_file' && $method === 'GET') {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            @session_write_close();
+        }
+        require_once __DIR__ . '/includes/trash_backup.php';
         sksdServeDriveMediaFile((string)($_GET['id'] ?? ''));
     }
 
     if ($action === 'presence_history' && $method === 'GET') {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            @session_write_close();
+        }
         $date = trim((string)($_GET['date'] ?? ''));
         jsonResponse(presenceGetDailyHistory($date));
     }
@@ -160,6 +276,7 @@ try {
     if ($action === 'auth_login' && $method === 'POST') {
         $body = getJsonBody();
         if ($isJsonMode) {
+            require_once __DIR__ . '/includes/json_api.php';
             handleJsonApiAuthLogin($body);
         }
         $pdo = Database::getConnection();
@@ -341,11 +458,14 @@ try {
     }
 
     if (str_starts_with($action, 'cbt2_exam_')) {
+        require_once __DIR__ . '/includes/trash_backup.php';
         require_once __DIR__ . '/includes/cbt2_exam_api.php';
         if (handleCbt2ExamApi($action, $method)) {
             exit;
         }
     }
+
+    require_once __DIR__ . '/includes/trash_backup.php';
 
     if ($isJsonMode) {
         $me = currentUser();
@@ -365,6 +485,7 @@ try {
                 jsonResponse(['error' => 'Akses ditolak. Portal Peserta Didik tidak memiliki izin mengubah data ini.'], 403);
             }
         };
+        require_once __DIR__ . '/includes/json_api.php';
         handleJsonApiMutation($action, $method, $me, getJsonBody(), $requireAdmin, $requireStaff);
     }
 
