@@ -252,7 +252,7 @@ function connectMysqlPdo(?string $dbName): PDO
 
 final class Database
 {
-    private const SCHEMA_BOOT_VERSION = '2027-01-01-cbt-v4';
+    private const SCHEMA_BOOT_VERSION = '2027-01-01-main-v5';
     private static ?PDO $pdo = null;
     private static bool $schemaChecked = false;
     private static bool $schemaBootVerified = false;
@@ -788,6 +788,75 @@ final class Database
                 );
             } catch (Throwable $e) {
                 // Abaikan bila tidak diperlukan
+            }
+        }
+
+        // Index sekunder idempoten untuk mempercepat query aplikasi utama
+        $secondaryIndexes = [
+            'users' => [
+                'idx_users_role' => '`role`',
+                'idx_users_username' => '`username`',
+            ],
+            'students' => [
+                'idx_students_class' => '`class_id`',
+                'idx_students_status' => '`status`',
+            ],
+            'absences' => [
+                'idx_absences_date' => '`date`',
+                'idx_absences_class_date' => '`class_id`, `date`',
+            ],
+            'full_attendance' => [
+                'idx_full_att_date' => '`date`',
+            ],
+            'truancies' => [
+                'idx_truancies_date' => '`date`',
+            ],
+            'curhat_entries' => [
+                'idx_curhat_status' => '`status`',
+            ],
+            'discipline_records' => [
+                'idx_disc_student' => '`student_id`',
+                'idx_disc_date' => '`date`',
+            ],
+            'semester_scores' => [
+                'idx_sem_student' => '`student_id`',
+            ],
+            'grades' => [
+                'idx_grades_class_sub' => '`class_id`, `subject`(64)',
+            ],
+            'sts_scores' => [
+                'idx_sts_scores_stu' => '`student_id`',
+            ],
+            'journals' => [
+                'idx_journals_date' => '`date`',
+            ],
+            'schedules' => [
+                'idx_schedules_class' => '`class_id`',
+            ],
+        ];
+        foreach ($secondaryIndexes as $tblName => $idxList) {
+            try {
+                $tCheck = $pdo->query("SHOW TABLES LIKE '{$tblName}'");
+                if (!$tCheck || !$tCheck->fetchColumn()) {
+                    continue;
+                }
+                $idxStmt = $pdo->query("SHOW INDEX FROM `{$tblName}`");
+                $existingIdx = [];
+                if ($idxStmt) {
+                    while ($ir = $idxStmt->fetch(PDO::FETCH_ASSOC)) {
+                        if (!empty($ir['Key_name'])) {
+                            $existingIdx[$ir['Key_name']] = true;
+                        }
+                    }
+                    $idxStmt->closeCursor();
+                }
+                foreach ($idxList as $idxName => $idxCols) {
+                    if (!isset($existingIdx[$idxName])) {
+                        $pdo->exec("ALTER TABLE `{$tblName}` ADD INDEX `{$idxName}` ({$idxCols})");
+                    }
+                }
+            } catch (Throwable $e) {
+                // Abaikan bila hak ALTER INDEX dibatasi pada hosting
             }
         }
     }

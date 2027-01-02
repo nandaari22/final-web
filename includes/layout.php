@@ -2646,6 +2646,7 @@ function renderLayoutEnd(): void
       ?>
       if (!window.__SKSD_PRESENCE) {
         window.__SKSD_PRESENCE = <?php echo $initialPresenceSummary !== null ? json_encode($initialPresenceSummary, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : 'null'; ?>;
+        window.__SKSD_PRESENCE_SSR_AT = <?php echo $initialPresenceSummary !== null ? 'Date.now()' : '0'; ?>;
       }
       if (window.__SKSD_PRESENCE) {
         try {

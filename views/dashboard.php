@@ -21,14 +21,17 @@ $todayAbsences = array_values(array_filter(
     $state['absences'] ?? [],
     static fn (array $a): bool => ($a['date'] ?? '') === $today
 ));
+$dashMetrics = is_array($state['dashboardMetrics'] ?? null) ? $state['dashboardMetrics'] : null;
 $todayFull = array_values(array_filter(
     $state['fullAttendance'] ?? [],
     static fn (array $f): bool => ($f['date'] ?? '') === $today
 ));
-$pendingCurhat = array_values(array_filter(
-    $state['curhat'] ?? [],
-    static fn (array $c): bool => ($c['status'] ?? '') === 'Menunggu'
-));
+$pendingCurhatCount = $dashMetrics !== null
+    ? (int)($dashMetrics['pendingCurhatCount'] ?? 0)
+    : count(array_filter(
+        $state['curhat'] ?? [],
+        static fn (array $c): bool => ($c['status'] ?? '') === 'Menunggu'
+    ));
 
 $sakitCount = count(array_filter($todayAbsences, static fn (array $a): bool => ($a['status'] ?? '') === 'Sakit'));
 $izinCount = count(array_filter($todayAbsences, static fn (array $a): bool => ($a['status'] ?? '') === 'Izin'));
@@ -112,9 +115,12 @@ $recordedClassesCount = count(array_filter($classStats, static fn (array $item):
 $unrecordedClassesCount = max(0, count($state['classes'] ?? []) - $recordedClassesCount);
 $totalClassesCount = count($state['classes'] ?? []);
 $totalTodayAbs = count($todayAbsences);
-$totalFullArchive = count($state['fullAttendance'] ?? []);
-$totalCurhatCount = count($state['curhat'] ?? []);
-$pendingCurhatCount = count($pendingCurhat);
+$totalFullArchive = $dashMetrics !== null
+    ? (int)($dashMetrics['fullTotalArchive'] ?? 0)
+    : count($state['fullAttendance'] ?? []);
+$totalCurhatCount = $dashMetrics !== null
+    ? (int)($dashMetrics['curhatTotalCount'] ?? 0)
+    : count($state['curhat'] ?? []);
 
 $parseGradeOrder = static function (string $label): int {
     $upper = strtoupper($label);
@@ -129,15 +135,21 @@ $parseGradeOrder = static function (string $label): int {
 };
 
 $studentSemAvg = [];
-foreach (($state['semesterScores'] ?? []) as $sc) {
-    $scores = array_values(array_map(
-        'floatval',
-        array_filter($sc['scores'] ?? [], static fn ($v): bool => is_numeric($v))
-    ));
-    if (count($scores) > 0) {
-        $sid = (string)($sc['studentId'] ?? '');
-        if ($sid !== '') {
-            $studentSemAvg[$sid] = array_sum($scores) / count($scores);
+if ($dashMetrics !== null && is_array($dashMetrics['studentSemAvg'] ?? null)) {
+    foreach ($dashMetrics['studentSemAvg'] as $sidKey => $avgVal) {
+        $studentSemAvg[(string)$sidKey] = (float)$avgVal;
+    }
+} else {
+    foreach (($state['semesterScores'] ?? []) as $sc) {
+        $scores = array_values(array_map(
+            'floatval',
+            array_filter($sc['scores'] ?? [], static fn ($v): bool => is_numeric($v))
+        ));
+        if (count($scores) > 0) {
+            $sid = (string)($sc['studentId'] ?? '');
+            if ($sid !== '') {
+                $studentSemAvg[$sid] = array_sum($scores) / count($scores);
+            }
         }
     }
 }
@@ -207,11 +219,21 @@ foreach ($gradeLevelList as $lvl) {
 
 $studentPoints = [];
 $studentIncidents = [];
-foreach (($state['disciplineRecords'] ?? []) as $dr) {
-    $sid = (string)($dr['studentId'] ?? '');
-    if ($sid !== '') {
-        $studentPoints[$sid] = ($studentPoints[$sid] ?? 0) + (int)($dr['points'] ?? 0);
-        $studentIncidents[$sid] = ($studentIncidents[$sid] ?? 0) + 1;
+if ($dashMetrics !== null && is_array($dashMetrics['disciplineAgg'] ?? null)) {
+    foreach ($dashMetrics['disciplineAgg'] as $sidKey => $agg) {
+        $sidStr = (string)$sidKey;
+        if ($sidStr !== '' && is_array($agg)) {
+            $studentPoints[$sidStr] = (int)($agg['points'] ?? 0);
+            $studentIncidents[$sidStr] = (int)($agg['incidents'] ?? 0);
+        }
+    }
+} else {
+    foreach (($state['disciplineRecords'] ?? []) as $dr) {
+        $sid = (string)($dr['studentId'] ?? '');
+        if ($sid !== '') {
+            $studentPoints[$sid] = ($studentPoints[$sid] ?? 0) + (int)($dr['points'] ?? 0);
+            $studentIncidents[$sid] = ($studentIncidents[$sid] ?? 0) + 1;
+        }
     }
 }
 

@@ -207,10 +207,12 @@ window.SKSD = {
       const activeMenu = String(cu.activeMenu || '');
       const isStudent = String(cu.role || '') === 'siswa';
       const isStudentExam = isStudent && activeMenu.startsWith('ujian-cbt');
-      const isBoard = activeMenu === 'dashboard' || activeMenu === 'daftar-akun-aktif';
+      const isLiveMonitor = activeMenu === 'daftar-akun-aktif';
+      const isDashboard = activeMenu === 'dashboard';
       return {
         compact: isStudentExam,
-        intervalMs: isStudentExam ? 30000 : (isBoard ? 5000 : 15000),
+        isLiveMonitor,
+        intervalMs: isStudentExam ? 30000 : (isLiveMonitor ? 5000 : (isDashboard ? 15000 : 20000)),
       };
     };
     let inFlight = false;
@@ -220,13 +222,21 @@ window.SKSD = {
         window.clearInterval(window.__SKSD_PRESENCE_TIMER);
       }
       const mode = getPresenceMode();
-      window.__SKSD_PRESENCE_TIMER = window.setInterval(push, mode.intervalMs);
+      window.__SKSD_PRESENCE_TIMER = window.setInterval(() => push(true), mode.intervalMs);
     };
-    const push = () => {
+    const push = (fromInterval = false) => {
       if (inFlight) return Promise.resolve();
+      const mode = getPresenceMode();
+      if (fromInterval && typeof document !== 'undefined' && document.visibilityState === 'hidden' && !mode.compact && !mode.isLiveMonitor) {
+        return Promise.resolve();
+      }
       inFlight = true;
       lastPushAt = Date.now();
-      const mode = getPresenceMode();
+      let useCompact = mode.compact;
+      if (!useCompact && window.__SKSD_PRESENCE_SSR_AT && (lastPushAt - window.__SKSD_PRESENCE_SSR_AT) < 5000) {
+        useCompact = true;
+        window.__SKSD_PRESENCE_SSR_AT = 0;
+      }
       try {
         window.dispatchEvent(new CustomEvent('sksd:presence-loading', { detail: true }));
       } catch {
@@ -237,7 +247,7 @@ window.SKSD = {
         activeMenuLabel: activeMenuLabel || '',
         sksd_token: this.getToken(),
         siteUrl,
-        compact: mode.compact ? 1 : 0,
+        compact: useCompact ? 1 : 0,
       })
         .then((res) => {
           if (res && res.presence) {
@@ -246,7 +256,7 @@ window.SKSD = {
             return this.refreshPresence().catch(() => {});
           }
         })
-        .catch(() => (mode.compact ? undefined : this.refreshPresence().catch(() => {})))
+        .catch(() => (useCompact ? undefined : this.refreshPresence().catch(() => {})))
         .finally(() => {
           inFlight = false;
           try {
@@ -258,9 +268,9 @@ window.SKSD = {
     };
     this._triggerPresencePush = () => {
       scheduleNextInterval();
-      return push();
+      return push(false);
     };
-    push();
+    push(false);
     scheduleNextInterval();
 
     if (!window.__SKSD_PRESENCE_LISTENERS_BOUND) {
@@ -268,7 +278,7 @@ window.SKSD = {
       const triggerThrottled = () => {
         if (Date.now() - lastPushAt < 3000) return;
         if (typeof this._triggerPresencePush === 'function') this._triggerPresencePush();
-        else push();
+        else push(false);
       };
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {

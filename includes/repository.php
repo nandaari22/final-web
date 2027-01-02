@@ -253,8 +253,7 @@ final class SchoolRepository
                 break;
             case $menu === 'dashboard':
             default:
-                $sections = ['students', 'absences', 'fullAttendance', 'truancies', 'curhat', 'classes', 'homeroomTeachers', 'disciplineRecords', 'subjects', 'grades', 'katrolConfigs', 'autoBackupSettings', 'academicYears', 'semesterScores'];
-                break;
+                return self::getDashboardState(todayIso());
         }
 
         if (!in_array('loginSettings', $sections, true)) {
@@ -265,6 +264,175 @@ final class SchoolRepository
         }
 
         return self::getStateForSections($sections);
+    }
+
+    public static function getDashboardState(string $today = ''): array
+    {
+        $today = trim($today) !== '' ? trim($today) : todayIso();
+        if (Database::isJsonMode()) {
+            return self::getStateForSections([
+                'classes',
+                'students',
+                'homeroomTeachers',
+                'absences',
+                'fullAttendance',
+                'curhat',
+                'disciplineRecords',
+                'semesterScores',
+                'autoBackupSettings',
+                'loginSettings',
+                'academicYears',
+            ]);
+        }
+
+        $pdo = Database::getConnection();
+        $state = self::emptyState();
+
+        $state['classes'] = self::mapRows($pdo, 'SELECT `id`, `name`, `grade_level`, `homeroom_teacher`, `academic_year`, `capacity` FROM `classes` ORDER BY `grade_level` ASC, `name` ASC', static fn (array $r): array => [
+            'id' => $r['id'],
+            'name' => $r['name'],
+            'gradeLevel' => $r['grade_level'],
+            'homeroomTeacher' => $r['homeroom_teacher'],
+            'academicYear' => $r['academic_year'],
+            'capacity' => (int)$r['capacity'],
+        ]);
+
+        $state['homeroomTeachers'] = self::mapRows($pdo, 'SELECT `id`, `name`, `class_id` FROM `homeroom_teachers` ORDER BY `id` ASC', static fn (array $r): array => [
+            'id' => $r['id'],
+            'name' => $r['name'],
+            'classId' => $r['class_id'],
+        ]);
+
+        $state['students'] = self::mapRows($pdo, "SELECT `id`, `nis`, `name`, `class_id`, `gender`, `status` FROM `students` WHERE LOWER(TRIM(`status`)) = 'aktif' ORDER BY `name` ASC", static fn (array $r): array => [
+            'id' => $r['id'],
+            'nis' => $r['nis'],
+            'name' => $r['name'],
+            'classId' => $r['class_id'],
+            'gender' => $r['gender'],
+            'status' => $r['status'],
+        ]);
+
+        $absStmt = $pdo->prepare('SELECT `id`, `date`, `class_id`, `student_id`, `status`, `note`, `created_at` FROM `absences` WHERE `date` = ? ORDER BY `created_at` DESC');
+        $absStmt->execute([$today]);
+        $absRows = [];
+        while ($r = $absStmt->fetch(PDO::FETCH_ASSOC)) {
+            $absRows[] = [
+                'id' => $r['id'],
+                'date' => $r['date'],
+                'classId' => $r['class_id'],
+                'studentId' => $r['student_id'],
+                'status' => $r['status'],
+                'note' => $r['note'],
+                'createdAt' => $r['created_at'],
+            ];
+        }
+        $absStmt->closeCursor();
+        $state['absences'] = $absRows;
+
+        $fullTotalArchive = (int)$pdo->query('SELECT COUNT(*) FROM `full_attendance`')->fetchColumn();
+        $fullStmt = $pdo->prepare('SELECT `id`, `date`, `class_id`, `total_students`, `note`, `recorded_by`, `created_at` FROM `full_attendance` WHERE `date` = ? ORDER BY `created_at` DESC');
+        $fullStmt->execute([$today]);
+        $fullRows = [];
+        while ($r = $fullStmt->fetch(PDO::FETCH_ASSOC)) {
+            $fullRows[] = [
+                'id' => $r['id'],
+                'date' => $r['date'],
+                'classId' => $r['class_id'],
+                'totalStudents' => (int)$r['total_students'],
+                'note' => $r['note'],
+                'recordedBy' => $r['recorded_by'],
+                'createdAt' => $r['created_at'],
+            ];
+        }
+        $fullStmt->closeCursor();
+        $state['fullAttendance'] = $fullRows;
+
+        $curRow = $pdo->query("SELECT COUNT(*) AS total_curhat, COALESCE(SUM(CASE WHEN `status` = 'Menunggu' THEN 1 ELSE 0 END), 0) AS pending_curhat FROM `curhat_entries`")->fetch(PDO::FETCH_ASSOC) ?: [];
+
+        $discAgg = [];
+        $discStmt = $pdo->query("SELECT `student_id`, COALESCE(SUM(`points`), 0) AS total_points, COUNT(*) AS incidents FROM `discipline_records` WHERE TRIM(COALESCE(`student_id`, '')) <> '' GROUP BY `student_id`");
+        if ($discStmt) {
+            while ($dr = $discStmt->fetch(PDO::FETCH_ASSOC)) {
+                $sid = (string)($dr['student_id'] ?? '');
+                if ($sid !== '') {
+                    $discAgg[$sid] = [
+                        'points' => (int)($dr['total_points'] ?? 0),
+                        'incidents' => (int)($dr['incidents'] ?? 0),
+                    ];
+                }
+            }
+            $discStmt->closeCursor();
+        }
+
+        $studentSemAvg = [];
+        try {
+            $semStmt = $pdo->query('SELECT `student_id`, `scores_json` FROM `semester_scores`');
+            if ($semStmt) {
+                while ($sr = $semStmt->fetch(PDO::FETCH_ASSOC)) {
+                    $sid = (string)($sr['student_id'] ?? '');
+                    if ($sid === '') {
+                        continue;
+                    }
+                    $decoded = json_decode((string)($sr['scores_json'] ?? '{}'), true);
+                    if (!is_array($decoded)) {
+                        continue;
+                    }
+                    $sum = 0.0;
+                    $cnt = 0;
+                    foreach ($decoded as $v) {
+                        if (is_numeric($v)) {
+                            $sum += (float)$v;
+                            $cnt++;
+                        }
+                    }
+                    if ($cnt > 0) {
+                        $studentSemAvg[$sid] = $sum / $cnt;
+                    }
+                }
+                $semStmt->closeCursor();
+            }
+        } catch (Throwable $e) {
+            $studentSemAvg = [];
+        }
+
+        $stmtSettings = $pdo->query('SELECT `setting_key`, `setting_value` FROM `app_settings`');
+        $settingsMap = [];
+        if ($stmtSettings) {
+            while ($sr = $stmtSettings->fetch(PDO::FETCH_ASSOC)) {
+                $settingsMap[$sr['setting_key']] = json_decode((string)$sr['setting_value'], true);
+            }
+            $stmtSettings->closeCursor();
+        }
+        $state['stsSettings'] = self::normalizeStsSettings(
+            is_array($settingsMap['sts_settings'] ?? null) ? $settingsMap['sts_settings'] : null
+        );
+        $state['loginSettings'] = self::normalizeLoginSettings(
+            is_array($settingsMap['login_settings'] ?? null) ? $settingsMap['login_settings'] : null,
+            (string)($state['stsSettings']['schoolName'] ?? 'SMP NEGERI 4 TULUNGAGUNG')
+        );
+        $state['autoBackupSettings'] = self::normalizeAutoBackupSettings(
+            is_array($settingsMap['auto_backup_settings'] ?? null) ? $settingsMap['auto_backup_settings'] : null
+        );
+        $normAy = self::normalizeAcademicYears(
+            is_array($settingsMap['academic_years'] ?? null) ? $settingsMap['academic_years'] : null,
+            is_string($settingsMap['active_academic_year_id'] ?? null) ? $settingsMap['active_academic_year_id'] : '',
+            is_string($settingsMap['active_academic_year'] ?? null) ? $settingsMap['active_academic_year'] : '2026/2027',
+            is_string($settingsMap['active_semester'] ?? null) ? $settingsMap['active_semester'] : 'Ganjil'
+        );
+        $state['academicYears'] = $normAy['academicYears'];
+        $state['activeAcademicYearId'] = $normAy['activeAcademicYearId'];
+        $state['activeAcademicYear'] = $normAy['activeAcademicYear'];
+        $state['activeSemester'] = $normAy['activeSemester'];
+
+        $state['dashboardMetrics'] = [
+            'fullTotalArchive' => $fullTotalArchive,
+            'curhatTotalCount' => (int)($curRow['total_curhat'] ?? 0),
+            'pendingCurhatCount' => (int)($curRow['pending_curhat'] ?? 0),
+            'disciplineAgg' => $discAgg,
+            'studentSemAvg' => $studentSemAvg,
+        ];
+
+        return $state;
     }
 
     public static function getStateForSections(array $sections): array
