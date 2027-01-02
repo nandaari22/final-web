@@ -5,6 +5,21 @@ require_once __DIR__ . '/includes/bootstrap.php';
 
 registerSksdErrorGuards();
 
+if (PHP_SAPI !== 'cli') {
+    $me = currentUser();
+    if (!$me || ($me['role'] ?? '') !== 'admin') {
+        if (!headers_sent()) {
+            http_response_code(403);
+        }
+        renderFatalErrorPage(
+            'Akses Instalasi Dibatasi',
+            'Berkas instalasi ini terkunci dan hanya dapat dijalankan melalui CLI atau oleh Administrator yang sudah login.',
+            'Silakan masuk sebagai admin terlebih dahulu atau hapus berkas install.php dari server setelah instalasi selesai.'
+        );
+        exit;
+    }
+}
+
 $status = null;
 $error = null;
 

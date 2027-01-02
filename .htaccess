@@ -8,7 +8,7 @@ DirectoryIndex index.php login.php
     RewriteRule ^src/ - [F,L]
 </IfModule>
 
-<FilesMatch "\.(sql|md|lock|json|ts|tsx)$">
+<FilesMatch "\.(sql|md|lock|json|ts|tsx|env)$|^(\.env.*)$">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>
